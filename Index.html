@@ -7,7 +7,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #ffffff;
+    --bg: #f5f4f1;
+    --header: #ffffff;
+    --head-row: #eeece7;
+    --box: #eeece7;
     --panel: #ffffff;
     --panel-2: #f5f4f1;
     --field: #ffffff;
@@ -32,7 +35,7 @@
   a { color: inherit; }
 
   /* Header */
-  .top { display: flex; align-items: center; gap: 24px; padding: 12px 32px; border-bottom: 3px solid var(--pink); background: var(--bg); position: sticky; top: 0; z-index: 20; }
+  .top { display: flex; align-items: center; gap: 24px; padding: 12px 32px; border-bottom: 3px solid var(--pink); background: var(--header); position: sticky; top: 0; z-index: 20; }
   .mark { font-family: 'Archivo Black', sans-serif; color: var(--pink); font-size: 17px; line-height: 0.95; letter-spacing: -0.02em; text-transform: uppercase; white-space: nowrap; }
   .nav { display: flex; gap: 4px; }
   .nav button { background: none; border: 0; padding: 8px 12px; border-radius: 6px; color: var(--muted); font-weight: 500; cursor: pointer; }
@@ -87,10 +90,10 @@
   /* Table */
   .tablewrap { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; }
-  th { text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); padding: 12px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--panel); }
+  th { text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #555555; padding: 12px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--head-row); }
   th.c, td.c { text-align: center; }
   td { padding: 14px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
-  tr.row:hover td { background: #f8f9fa; }
+  tr.row:hover td { background: #faf9f7; }
   tr.row.done td:not(.chk) { opacity: 0.55; }
   .u-size { font-weight: 700; font-size: 15px; white-space: nowrap; }
   .u-sub { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 3px; }
@@ -108,12 +111,12 @@
   .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 4px; margin-top: 6px; background: var(--pink-wash); color: var(--pink); }
 
   .chk { text-align: center; }
-  .box { appearance: none; -webkit-appearance: none; width: 34px; height: 30px; border-radius: 6px; background: var(--field); border: 1px solid var(--line); cursor: pointer; display: inline-grid; place-content: center; margin: 0; }
+  .box { appearance: none; -webkit-appearance: none; width: 34px; height: 30px; border-radius: 6px; background: var(--box); border: 1px solid var(--line); cursor: pointer; display: inline-grid; place-content: center; margin: 0; }
   .box:hover { border-color: #999; }
   .box:checked { background: var(--pink); border-color: var(--pink); }
   .box:checked::after { content: ''; width: 10px; height: 6px; border-left: 2.5px solid #ffffff; border-bottom: 2.5px solid #ffffff; transform: rotate(-45deg) translate(1px, -1px); }
   .box:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
-  .x { background: none; border: 0; color: var(--red); cursor: pointer; font-size: 15px; padding: 4px; opacity: 0.8; }
+  .x { background: none; border: 0; color: var(--red); cursor: pointer; font-size: 15px; font-weight: 700; padding: 4px; opacity: 0.85; }
   .x:hover { opacity: 1; }
 
   tr.detail > td { background: #f5f4f1; padding: 18px 22px 22px 46px; }
@@ -122,7 +125,7 @@
   .detail pre { font: inherit; white-space: pre-wrap; margin: 0; font-size: 13px; color: #333333; }
   .detail textarea { width: 100%; min-height: 64px; background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; resize: vertical; }
   .sub { width: 100%; border-collapse: collapse; font-size: 13px; }
-  .sub th { font-size: 10.5px; padding: 8px; background: transparent; }
+  .sub th { font-size: 10.5px; padding: 8px; background: transparent; color: var(--muted); }
   .sub td { padding: 8px; border-bottom: 1px solid var(--line-soft); }
   .sub select, .sub input { background: var(--field); border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px; max-width: 150px; }
   .sub input.w { max-width: 110px; }
