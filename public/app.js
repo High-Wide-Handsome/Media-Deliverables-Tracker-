@@ -146,7 +146,39 @@
       teamFields(row, st);
       builds.push(row);
     });
-    return { campaign: c, units: units, builds: sortBuilds(builds), sources: raw.sources };
+    return { campaign: c, units: units, planView: planView(units, groups, raw), builds: sortBuilds(builds), sources: raw.sources };
+  }
+
+  /**
+   * The Full media plan as the team sees it: each placement with its build's Tracker edits
+   * applied (publisher, ratio, weight, formats, guidelines, CTA). The stored units stay as
+   * read from the documents, so "Reset to plan values" can always go back.
+   */
+  function planView(units, groups, raw) {
+    const FIELD = { publishers: 'publisher', ratio: 'ratio', max_weight: 'max_weight', file_format: 'file_format', creative_guidelines: 'creative_guidelines', cta: 'cta' };
+    const editsFor = {};
+    groups.forEach(g => {
+      const st = raw.builds[Store.keyFor(g.build_id)];
+      if (st && Array.isArray(st.edits) && st.edits.length) editsFor[g.build_id] = st.edits;
+    });
+    return units.map(u => {
+      const edits = editsFor[u.build_id];
+      if (!edits) return u;
+      const v = Object.assign({}, u, { _edited: [] });
+      edits.forEach(e => {
+        const f = FIELD[e && e.f];
+        if (!f) return;
+        let val = String(e.v == null ? '' : e.v);
+        if (f === 'publisher') {
+          // A merged build's publisher line ("ESPN, NYT") maps back name by name when the counts match.
+          const orig = [...new Set(units.filter(x => x.build_id === u.build_id).map(x => String(x.publisher || '').trim()).filter(Boolean))];
+          const next = val.split(/\s*[,·]\s*/).filter(Boolean);
+          if (orig.length > 1 && next.length === orig.length) val = next[orig.indexOf(String(u.publisher || '').trim())] || val;
+        }
+        if (val !== String(v[f] || '')) { v[f] = val; v._edited.push(f); }
+      });
+      return v;
+    });
   }
 
   /** Tracker order: Video, then HTML, then Static; within each, smallest to largest, then shortest first. */
@@ -387,13 +419,15 @@
     const d = S.data;
     let h = banners() + `<div class="titlebar"><div><div class="eyebrow">${esc(d.campaign.name)}</div><h1 style="cursor:default">Full media plan</h1></div>
       <div class="actions"><button class="btn" data-export>Download Excel</button><button class="btn pink" data-gsheet>Google Sheet</button></div></div>
-      <p class="muted" style="margin:0 0 14px">All ${d.units.length} placements, with every spec Claude found. To correct a value the team builds to, click it on the Tracker; those edits are kept when a new plan is uploaded.</p>`;
+      <p class="muted" style="margin:0 0 14px">All ${d.units.length} placements, with every spec Claude found. Edits made on the Tracker show here too, marked with a pink dot, and are kept when a new plan is uploaded.</p>`;
     if (!d.units.length) { $('#main').innerHTML = h + `<div class="tablewrap"><div class="empty">No plan uploaded yet.</div></div>`; return; }
     h += `<div class="tablewrap"><table><thead><tr>${PLAN_VIEW.map(c => `<th>${c[1]}</th>`).join('')}</tr></thead><tbody>`;
-    d.units.forEach(u => {
+    d.planView.forEach(u => {
+      const ed = u._edited || [];
+      const mark = (f, html) => ed.includes(f) ? `<span class="edited" title="Edited on the Tracker">${html}</span>` : html;
       h += `<tr class="row">${PLAN_VIEW.map(c => c[0] === 'creative_guidelines' || c[0] === 'other_info'
-        ? `<td><div class="gl" style="max-width:280px">${esc(u[c[0]])}</div></td>`
-        : `<td class="${['ad_unit_size', 'dimensions', 'max_weight', 'length'].includes(c[0]) ? 'val' : ''}">${esc(u[c[0]])}</td>`).join('')}</tr>`;
+        ? `<td>${mark(c[0], `<div class="gl full" style="max-width:280px">${esc(u[c[0]])}</div>`)}</td>`
+        : `<td class="${['ad_unit_size', 'dimensions', 'max_weight', 'length'].includes(c[0]) ? 'val' : ''}">${mark(c[0], esc(u[c[0]]))}</td>`).join('')}</tr>`;
     });
     $('#main').innerHTML = h + '</tbody></table></div>';
   }
@@ -630,7 +664,7 @@
       { title: 'Full Media Plan',
         head: ['Publisher', 'Ad unit size', 'Media type', 'Length', 'Platform', 'Ratio', 'Dimensions', 'Max weight', 'Deliver as', 'File format', 'Creative guidelines',
           'CTA', 'Other info', 'Placement / line item', 'Build type', 'Parser note', 'Source documents', 'Build separately', 'Build'],
-        rows: d.units.map(u => [u.publisher, u.ad_unit_size, u.media_type, u.length, u.platform, u.ratio, u.dimensions, u.max_weight, HWH.fmtLabel(HWH.deliverFormat(u)), u.file_format,
+        rows: d.planView.map(u => [u.publisher, u.ad_unit_size, u.media_type, u.length, u.platform, u.ratio, u.dimensions, u.max_weight, HWH.fmtLabel(HWH.deliverFormat(u)), u.file_format,
           u.creative_guidelines, u.cta, u.other_info, u.placement, u.build_type, u.note, u.source, u.variant, u.build_id]),
         widths: [18, 12, 10, 8, 14, 12, 8, 10, 11, 16, 50, 8, 40, 28, 10, 30, 24, 10, 36] },
       { title: 'Sources',

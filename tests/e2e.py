@@ -115,6 +115,12 @@ with sync_playwright() as p:
     tip = pg.get_attribute('input[data-check=hwh_review]', 'title')
     print('tick tooltip:', tip)
 
+    pg.locator('tr.row', has_text='300x250').locator('[data-edit=publishers]').click()
+    pg.keyboard.press('Control+A'); pg.keyboard.type('ESPN Digital, New York Times'); pg.keyboard.press('Enter'); pg.wait_for_timeout(500)
+    pg.click('#nav button[data-tab=plan]'); pg.wait_for_timeout(400)
+    print('full plan rows:', pg.eval_on_selector_all('main tbody tr', 'rows => rows.map(r => [r.children[0].textContent, r.children[1].textContent, r.children[7].textContent, r.querySelectorAll(".edited").length].join(" | "))'))
+    pg.screenshot(path=os.path.join(HERE, 'out-plan.png'))
+    pg.click('#nav button[data-tab=tracker]'); pg.wait_for_timeout(300)
     pg.click('#uploadBtn'); pg.wait_for_timeout(200)
     pg.locator('#existingList li', has_text='Meta Specs').locator('button').click()
     pg.click('#upRead'); pg.wait_for_selector('#reviewScrim.open', timeout=20000)
