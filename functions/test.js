@@ -10,7 +10,7 @@ const fake = (reply, stop) => ({
     stream(req) { fake.last = req; return { finalMessage: async () => ({ stop_reason: stop || 'end_turn', content: [{ type: 'text', text: reply }] }) }; }
   }
 });
-const deps = (client) => ({ domain: 'hwh.example', client, model: 'claude-opus-5-5' });
+const deps = (client) => ({ domain: 'hwh.example', client, model: 'claude-sonnet-5-5' });
 const docs = [{ name: 'Plan.xlsx', text: '--- Tab: Plan ---\nESPN\tMREC\t300x250', images: [] },
   { name: 'Scan.pdf', text: '--- Page 1 --- (scanned page, sent as image 1)', images: ['QUJD'] }];
 
@@ -30,7 +30,7 @@ const docs = [{ name: 'Plan.xlsx', text: '--- Tab: Plan ---\nESPN\tMREC\t300x250
   const c = fake.last.messages[0].content;
   assert.deepStrictEqual(c.map(b => b.type), ['text', 'text', 'image', 'text']);
   assert.ok(c[1].text.includes('[Images 1 belong to this document.]'));
-  assert.strictEqual(fake.last.model, 'claude-opus-5-5');
+  assert.strictEqual(fake.last.model, 'claude-sonnet-5-5');
   assert.ok(fake.last.system.includes('High Wide & Handsome'));
   // Limits and bad input.
   await assert.rejects(readDocumentsImpl({ docs: [{ name: 'Big', text: 'x'.repeat(600001) }] }, hwh, deps(fake('{}'))), /too long/);

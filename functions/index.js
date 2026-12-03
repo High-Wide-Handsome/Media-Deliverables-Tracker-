@@ -9,7 +9,7 @@
  * Settings (see the README):
  *   ANTHROPIC_API_KEY  secret, set with: firebase functions:secrets:set ANTHROPIC_API_KEY
  *   ALLOWED_DOMAIN     the HWH email domain (written to functions/.env by the deploy workflow)
- *   CLAUDE_MODEL       optional, defaults to claude-opus-5-5
+ *   CLAUDE_MODEL       optional, defaults to claude-sonnet-5-5
  */
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { defineSecret, defineString } = require('firebase-functions/params');
@@ -19,7 +19,7 @@ const INSTRUCTIONS = require('./instructions');
 const Anthropic = AnthropicModule.default || AnthropicModule;
 const ANTHROPIC_API_KEY = defineSecret('ANTHROPIC_API_KEY');
 const ALLOWED_DOMAIN = defineString('ALLOWED_DOMAIN');
-const CLAUDE_MODEL = defineString('CLAUDE_MODEL', { default: 'claude-opus-5-5' });
+const CLAUDE_MODEL = defineString('CLAUDE_MODEL', { default: 'claude-sonnet-5-5' });
 
 const MAX_DOCS = 30;
 const MAX_TEXT = 600000;          // characters across all documents (matches public/reader.js)
@@ -110,7 +110,7 @@ async function readDocumentsImpl(data, auth, deps) {
   let msg;
   try {
     msg = await client.messages.stream({
-      model: deps.model || 'claude-opus-5-5',
+      model: deps.model || 'claude-sonnet-5-5',
       max_tokens: MAX_OUTPUT_TOKENS,
       system: INSTRUCTIONS,
       messages: [{ role: 'user', content: content }]

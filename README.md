@@ -68,7 +68,7 @@ After setup, every change merged into `main` deploys automatically. You can foll
 
 ## Cost
 
-- **Claude API:** billed to the API key's account each time someone clicks **Read documents**. The cost scales with how long the documents are, and re-uploads re-read every document. See current prices at <https://www.anthropic.com/pricing> and set a monthly spend limit in the Claude Console. The model is set by `CLAUDE_MODEL` in the function (default `claude-opus-5-5`).
+- **Claude API:** billed to the API key's account each time someone clicks **Read documents**. The cost scales with how long the documents are, and re-uploads re-read every document. See current prices at <https://www.anthropic.com/pricing> and set a monthly spend limit in the Claude Console. It uses Claude Sonnet (`claude-sonnet-5-5`), which costs much less per read than Opus. To use the more capable (and pricier) Opus instead, change the default `CLAUDE_MODEL` in `functions/index.js` to `claude-opus-5-5`.
 - **Firebase:** an agency-sized team is likely to stay within the free allowances for hosting, sign-in and storage, but check your usage in the Firebase console after the first month.
 
 ## Limits to know
