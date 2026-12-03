@@ -331,14 +331,16 @@
   /** Tracker "Deliver as": a dropdown when the build accepts several formats, plus what the specs accept. */
   function deliverCell(b, cell) {
     const opts = Array.isArray(b.format_options) ? b.format_options : [];
+    const flag = b.not_mp4 ? '<span class="flag inline" title="Video that won\'t be delivered as MP4">Not MP4</span>' : '';
+    // Only one accepted format: show just that (click it to correct the accepted formats).
+    if (opts.length <= 1) return cell('file_format', '', b.deliver_format ? `<b>${esc(b.deliver_format)}</b>` : null) + flag;
     let h;
-    if (!ro() && Number(b.unit_count) && opts.length > 1) {
+    if (!ro() && Number(b.unit_count)) {
       h = `<select class="dsel" data-deliver="${esc(b.key)}" aria-label="Deliver as">${b.deliver_key ? '' : '<option value="" selected>Mixed</option>'}${opts.map(o => `<option value="${esc(o)}" ${o === b.deliver_key ? 'selected' : ''}>${esc(HWH.fmtLabel(o))}</option>`).join('')}</select>`;
     } else {
       h = `<b>${esc(b.deliver_format) || '<span class="muted">—</span>'}</b>`;
     }
-    if (b.not_mp4) h += '<span class="flag inline" title="Video that won\'t be delivered as MP4">Not MP4</span>';
-    return h + `<div class="u-meta">Accepts ${cell('file_format')}</div>`;
+    return h + flag + `<div class="u-meta">Accepts ${cell('file_format')}</div>`;
   }
 
   function detailRow(b) {
