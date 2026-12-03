@@ -302,10 +302,9 @@
       const pubs = String(b.publishers || '').split(',').map(x => x.trim()).filter(Boolean);
       const pubLine = pubs.length > 3 ? pubs.slice(0, 3).join(' · ') + ` +${pubs.length - 3}` : pubs.join(' · ');
       h += `<tr class="row ${b.delivered ? 'done' : ''}">
-        <td><div style="display:flex;gap:4px"><button class="exp" data-open="${esc(b.key)}" aria-label="Details">${isOpen ? '▾' : '▸'}</button><div>
+        <td><div style="display:flex;gap:4px"><button class="exp" data-open="${esc(b.key)}" aria-label="Show details" title="Show details">${isOpen ? '▾' : '▸'}</button><div>
           <div class="u-size">${esc(b.ad_unit_size || b.dimensions || (b.ratio ? b.ratio + ' ratio' : 'Unsized'))}</div>
           <div class="u-sub">${esc(pubLine || '—')}</div>
-          ${b.flags ? `<span class="flag" data-open="${esc(b.key)}" title="Something here needs checking">Click for detail</span>` : ''}
         </div></div></td>
         <td class="val">${esc(b.media_type)}</td>
         <td class="val">${esc(b.length) || dash}</td>
