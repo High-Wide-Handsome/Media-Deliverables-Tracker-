@@ -9,6 +9,10 @@
  * When merged: smallest weight limit wins, guidelines are combined,
  * CTA is Yes if any placement needs one. Copy limits never split builds.
  * A unit's `variant` (2, 3, …) forces it into a separate build on purpose.
+ *
+ * Deliver-as format: when a spec accepts several formats, one is picked to deliver.
+ * Video prefers MP4, images JPG then PNG then GIF, HTML5 builds HTML5. Someone can
+ * change it per placement (`deliver_format`). Video that can't go out as MP4 is flagged.
  */
 function hwhShared_() {
   var IMAGE = ['jpg', 'png', 'gif', 'webp', 'bmp', 'svg'];
@@ -83,6 +87,40 @@ function hwhShared_() {
   }
 
   function fmtLabel(f) { return f === 'html' ? 'HTML5' : f.toUpperCase(); }
+
+  var PREFER = {
+    video: ['mp4', 'mov', 'webm', 'm4v', 'mpg', 'mp2', 'avi', 'wmv', 'flv'],
+    image: ['jpg', 'png', 'gif', 'webp', 'bmp', 'svg'],
+    html5: ['html', 'zip']
+  };
+
+  /** Formats this placement accepts, normalized (e.g. ['mp4', 'mov']). */
+  function formatOptions(u) { return formats(u.file_format); }
+
+  /** The most common accepted format for this kind of build: MP4 for video when allowed. */
+  function pickFormat(list, fam) {
+    var pref = PREFER[fam] || [];
+    for (var i = 0; i < pref.length; i++) if (list.indexOf(pref[i]) >= 0) return pref[i];
+    for (var k in PREFER) {
+      for (var j = 0; j < PREFER[k].length; j++) if (list.indexOf(PREFER[k][j]) >= 0) return PREFER[k][j];
+    }
+    return list[0] || '';
+  }
+
+  /** The format this placement will be delivered in: the person's choice if still accepted, else the pick. */
+  function deliverFormat(u) {
+    var list = formatOptions(u);
+    var chosen = s(u.deliver_format).toLowerCase();
+    if (chosen && (list.indexOf(chosen) >= 0 || !list.length)) return chosen;
+    return pickFormat(list, family(u));
+  }
+
+  /** True for video that won't be delivered as MP4 (only when its formats are known). */
+  function notMp4(u) {
+    if (family(u) !== 'video') return false;
+    var d = deliverFormat(u);
+    return !!d && d !== 'mp4';
+  }
 
   function mediaType(u) {
     if (family(u) === 'video') return 'Video';
@@ -166,6 +204,18 @@ function hwhShared_() {
       fmt = uniq(us.map(function (u) { return u.file_format; })).join(' / ');
     }
 
+    // Deliver-as: the format each placement will go out in.
+    var chosen = uniq(us.map(deliverFormat).filter(Boolean));
+    var options = uniq([].concat.apply([], us.map(formatOptions)));
+    if (chosen.length > 1) {
+      flags.push('Placements are set to deliver different formats (' + chosen.map(fmtLabel).join(', ') + '). Pick one format, or make one a separate build.');
+    }
+    if (fam === 'video' && chosen.some(function (f) { return f !== 'mp4'; })) {
+      var why = chosen.filter(function (f) { return f !== 'mp4'; }).map(fmtLabel).join(' / ');
+      var canMp4 = options.indexOf('mp4') >= 0;
+      flags.push('Not MP4: delivering as ' + why + (canMp4 ? ' by choice; MP4 is also accepted.' : '. The specs don\'t accept MP4.'));
+    }
+
     if (ratios.length > 1) flags.push('Placements list different ratios: ' + ratios.join(', ') + '.');
     if (id.indexOf('unsized ') === 0) flags.push('No dimensions or ratio found. Check the source document.');
 
@@ -184,6 +234,10 @@ function hwhShared_() {
       ratio: ratios.join(' / '),
       max_weight: minW ? kbLabel(minW.kb) : '',
       file_format: fmt,
+      deliver_format: chosen.map(fmtLabel).join(' / '),
+      deliver_key: chosen.length === 1 ? chosen[0] : '',
+      format_options: options,
+      not_mp4: fam === 'video' && chosen.some(function (f) { return f !== 'mp4'; }),
       creative_guidelines: guidelines.join('\n'),
       cta: cta,
       publishers: uniq(us.map(function (u) { return u.publisher; })).join(', '),
@@ -227,16 +281,20 @@ function hwhShared_() {
     };
   }
 
-  /** Re-apply "build separately" choices from the previous plan version. */
+  /** Re-apply "build separately" and deliver-as choices from the previous plan version. */
   function carryVariants(newUnits, oldUnits) {
     var key = function (u) {
       return [s(u.publisher), s(u.placement), dimsOf(u), String(parseSeconds(u.length))].join('|').toLowerCase();
     };
-    var m = {};
-    (oldUnits || []).forEach(function (u) { if (s(u.variant)) m[key(u)] = s(u.variant); });
+    var m = {}, f = {};
+    (oldUnits || []).forEach(function (u) {
+      if (s(u.variant)) m[key(u)] = s(u.variant);
+      if (s(u.deliver_format)) f[key(u)] = s(u.deliver_format).toLowerCase();
+    });
     return newUnits.map(function (u) {
-      var v = m[key(u)];
-      if (v && !s(u.variant)) u.variant = v;
+      var k = key(u);
+      if (m[k] && !s(u.variant)) u.variant = m[k];
+      if (f[k] && !s(u.deliver_format) && formatOptions(u).indexOf(f[k]) >= 0) u.deliver_format = f[k];
       return u;
     });
   }
@@ -245,6 +303,11 @@ function hwhShared_() {
     groupUnits: groupUnits,
     diffBuilds: diffBuilds,
     carryVariants: carryVariants,
+    formatOptions: formatOptions,
+    pickFormat: pickFormat,
+    deliverFormat: deliverFormat,
+    notMp4: notMp4,
+    fmtLabel: fmtLabel,
     mergeKey: mergeKey,
     buildIdFor: buildIdFor,
     parseKB: parseKB,

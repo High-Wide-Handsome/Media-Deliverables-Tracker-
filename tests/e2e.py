@@ -74,12 +74,20 @@ with sync_playwright() as p:
     sheet_doc = [d for d in rd['docs'] if 'Google Sheet' in d['name']][0]
     print('sheet text:', repr(sheet_doc['text']))
     print('image is raw base64:', [d for d in rd['docs'] if 'scanned' in d['name']][0]['images'][0][:4] == '/9j/', '| callable:', pg.evaluate("window.__calls.find(c => c.callable)"))
+    rv = pg.evaluate("""() => [...document.querySelectorAll('#reviewBody tbody tr')].map(tr => {
+        const sel = tr.querySelector('select[data-rf=deliver_format]');
+        return tr.querySelector('b').textContent + ': ' + (sel ? sel.value + ' of [' + [...sel.options].map(o => o.value) + ']' : tr.children[6].querySelector('b').textContent) + (tr.querySelector('.flag') ? ' NOT-MP4' : '');
+    })""")
+    print('review deliver-as:', rv)
     pg.locator('#reviewBody input[data-rf=reviewed]').nth(0).check(); pg.wait_for_timeout(150)
     pg.locator('#reviewBody input[data-rf=reviewed]').nth(2).check(); pg.wait_for_timeout(150)
     print('reviewed rows:', pg.locator('#reviewBody tr.reviewed').count(), '|', pg.inner_text('#reviewLede .rv-count'))
     pg.screenshot(path=os.path.join(HERE, 'out-review.png'), full_page=True)
     pg.click('#rvSave'); pg.wait_for_selector('.summary', timeout=20000); pg.wait_for_timeout(600)
 
+    print('tracker deliver-as:', pg.evaluate("""() => [...document.querySelectorAll('tr.row')].map(r => r.querySelector('.u-size').textContent + ' ' + (r.querySelector('select.dsel') ? r.querySelector('select.dsel').value : r.children[6].querySelector('b').textContent) + (r.children[6].textContent.includes('Not MP4') ? ' NOT-MP4' : ''))"""))
+    pg.select_option('select.dsel >> nth=0', 'png'); pg.wait_for_timeout(800)
+    print('after picking PNG:', pg.eval_on_selector('select.dsel >> nth=0', 'e => e.value'), '| units:', pg.evaluate("Object.entries(Object.fromEntries([...window.__db])).filter(([k]) => k.includes('/plan/')).flatMap(([k, v]) => v.units.filter(u => u.ad_unit_size === '300x250').map(u => u.deliver_format))"))
     pg.locator('input[data-check=hwh_review]').first.check(); pg.wait_for_timeout(300)
     pg.locator('[data-edit=max_weight]').first.click(); pg.keyboard.press('Control+A'); pg.keyboard.type('120KB'); pg.keyboard.press('Enter'); pg.wait_for_timeout(300)
     pg.locator('button.exp').first.click(); pg.fill('textarea[data-notes]', 'Use the spring palette'); pg.click('h1'); pg.wait_for_timeout(200)

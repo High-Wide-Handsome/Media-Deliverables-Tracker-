@@ -13,8 +13,8 @@
 
   const TRACK = [['hwh_review', 'HWH review'], ['brand_review', 'Brand review'], ['brand_approved', 'Brand approved'], ['delivered', 'Delivered']];
   const PLAN_FIELDS = ['publisher', 'ad_unit_size', 'media_type', 'length', 'platform', 'dimensions', 'ratio', 'max_weight', 'file_format',
-    'creative_guidelines', 'cta', 'other_info', 'placement', 'build_type', 'note', 'source', 'variant', 'id'];
-  const SNAPSHOT_FIELDS = ['label', 'build_id', 'ad_unit_size', 'media_type', 'length', 'dimensions', 'ratio', 'max_weight', 'file_format',
+    'creative_guidelines', 'cta', 'other_info', 'placement', 'build_type', 'note', 'source', 'variant', 'deliver_format', 'id'];
+  const SNAPSHOT_FIELDS = ['label', 'build_id', 'ad_unit_size', 'media_type', 'length', 'dimensions', 'ratio', 'max_weight', 'file_format', 'deliver_format',
     'creative_guidelines', 'cta', 'publishers', 'platforms', 'other_info'];
 
   const S = {
@@ -274,7 +274,7 @@
   function buildTable(list, mode) {
     if (!list.length) return `<div class="tablewrap"><div class="empty" style="padding:36px">Nothing matches this filter.</div></div>`;
     let h = `<div class="tablewrap"><table><thead><tr>
-      <th>Ad unit size</th><th>Type</th><th>Length</th><th>Dimensions</th><th>Ratio</th><th>Max weight</th><th>Format</th><th>Creative guidelines</th><th class="c">CTA</th>
+      <th>Ad unit size</th><th>Type</th><th>Length</th><th>Dimensions</th><th>Ratio</th><th>Max weight</th><th>Deliver as</th><th>Creative guidelines</th><th class="c">CTA</th>
       ${TRACK.map(t => `<th class="c">${t[1].replace(' ', '<br>')}</th>`).join('')}<th></th></tr></thead><tbody>`;
     list.forEach(b => {
       const ed = editedSet(b);
@@ -299,7 +299,7 @@
         <td class="val">${esc(b.dimensions) || dash}</td>
         <td class="val">${cell('ratio')}</td>
         <td class="val">${cell('max_weight')}</td>
-        <td>${cell('file_format')}</td>
+        <td>${deliverCell(b, cell)}</td>
         <td>${cell('creative_guidelines', '', b.creative_guidelines ? `<div class="gl">${esc(b.creative_guidelines)}</div>` : dash)}</td>
         <td class="c">${cell('cta', b.cta === 'Yes' ? 'cta-yes' : '', esc(b.cta) || '<span class="muted">?</span>')}</td>
         ${TRACK.map(t => {
@@ -314,6 +314,19 @@
       if (isOpen) h += detailRow(b);
     });
     return h + '</tbody></table></div>';
+  }
+
+  /** Tracker "Deliver as": a dropdown when the build accepts several formats, plus what the specs accept. */
+  function deliverCell(b, cell) {
+    const opts = Array.isArray(b.format_options) ? b.format_options : [];
+    let h;
+    if (!ro() && Number(b.unit_count) && opts.length > 1) {
+      h = `<select class="dsel" data-deliver="${esc(b.key)}" aria-label="Deliver as">${b.deliver_key ? '' : '<option value="" selected>Mixed</option>'}${opts.map(o => `<option value="${esc(o)}" ${o === b.deliver_key ? 'selected' : ''}>${esc(HWH.fmtLabel(o))}</option>`).join('')}</select>`;
+    } else {
+      h = `<b>${esc(b.deliver_format) || '<span class="muted">—</span>'}</b>`;
+    }
+    if (b.not_mp4) h += '<span class="flag inline" title="Video that won\'t be delivered as MP4">Not MP4</span>';
+    return h + `<div class="u-meta">Accepts ${cell('file_format')}</div>`;
   }
 
   function detailRow(b) {
@@ -591,20 +604,20 @@
     const yes = (v) => v ? 'Yes' : '';
     return [
       { title: 'Builds',
-        head: ['Ad unit size', 'Media type', 'Length', 'Dimensions', 'Ratio', 'Max weight', 'File format', 'Creative guidelines', 'CTA',
+        head: ['Ad unit size', 'Media type', 'Length', 'Dimensions', 'Ratio', 'Max weight', 'Deliver as', 'File format', 'Creative guidelines', 'CTA',
           'HWH review', 'Brand review', 'Brand approved', 'Delivered', 'Status', 'Publishers', 'Platforms', 'Placements', 'Check',
           'Merge notes', 'Team notes', 'Other info', 'HWH review by', 'Brand review by', 'Brand approved by', 'Delivered by', 'Edited on tracker'],
-        rows: d.builds.map(b => [b.ad_unit_size, b.media_type, b.length, b.dimensions, b.ratio, b.max_weight, b.file_format, b.creative_guidelines, b.cta,
+        rows: d.builds.map(b => [b.ad_unit_size, b.media_type, b.length, b.dimensions, b.ratio, b.max_weight, b.deliver_format, b.file_format, b.creative_guidelines, b.cta,
           yes(b.hwh_review), yes(b.brand_review), yes(b.brand_approved), yes(b.delivered), b.status, b.publishers, b.platforms, Number(b.unit_count) || 0,
           b.flags, b.merge_notes, b.notes, b.other_info,
           ...TRACK.map(t => b[t[0] + '_by'] ? name(b[t[0] + '_by']) + ' · ' + fmt(b[t[0] + '_at']) : ''), b.edited_fields]),
-        widths: [14, 14, 8, 12, 10, 11, 16, 50, 8, 10, 10, 10, 10, 11, 30, 20, 10, 40, 40, 40, 40, 24, 24, 24, 24, 20] },
+        widths: [14, 14, 8, 12, 10, 11, 11, 16, 50, 8, 10, 10, 10, 10, 11, 30, 20, 10, 40, 40, 40, 40, 24, 24, 24, 24, 20] },
       { title: 'Full Media Plan',
-        head: ['Publisher', 'Ad unit size', 'Media type', 'Length', 'Platform', 'Dimensions', 'Ratio', 'Max weight', 'File format', 'Creative guidelines',
+        head: ['Publisher', 'Ad unit size', 'Media type', 'Length', 'Platform', 'Dimensions', 'Ratio', 'Max weight', 'Deliver as', 'File format', 'Creative guidelines',
           'CTA', 'Other info', 'Placement / line item', 'Build type', 'Parser note', 'Source documents', 'Build separately', 'Build'],
-        rows: d.units.map(u => [u.publisher, u.ad_unit_size, u.media_type, u.length, u.platform, u.dimensions, u.ratio, u.max_weight, u.file_format,
+        rows: d.units.map(u => [u.publisher, u.ad_unit_size, u.media_type, u.length, u.platform, u.dimensions, u.ratio, u.max_weight, HWH.fmtLabel(HWH.deliverFormat(u)), u.file_format,
           u.creative_guidelines, u.cta, u.other_info, u.placement, u.build_type, u.note, u.source, u.variant, u.build_id]),
-        widths: [18, 12, 10, 8, 14, 12, 8, 10, 16, 50, 8, 40, 28, 10, 30, 24, 10, 36] },
+        widths: [18, 12, 10, 8, 14, 12, 8, 10, 11, 16, 50, 8, 40, 28, 10, 30, 24, 10, 36] },
       { title: 'Sources',
         head: ['Name', 'Kind', 'Status', 'Added by', 'Added', 'Note'],
         rows: d.sources.map(s => [s.name, s.kind, s.status === 'Active' ? 'In use' : 'Replaced', name(s.added_by), fmt(s.added_at), s.note]),
@@ -762,6 +775,14 @@
       if (ro()) return;
       const val = t.checked;
       patch(t.dataset.id, { checks: { [t.dataset.check]: { v: val, by: Store.me() || '', at: Date.now() } } });
+      return;
+    }
+    if (t.dataset.deliver && !ro()) {
+      const b = buildByKey(t.dataset.deliver);
+      if (!b || !t.value) return;
+      const units = S.data.units.map(u => u.build_id === b.build_id ? Object.assign({}, u, { deliver_format: t.value }) : u);
+      busy(true, 'Updating the format…');
+      try { await savePlanUnits(units, false); busy(false); syncCounts(); toast('Deliver as ' + HWH.fmtLabel(t.value) + '.'); } catch (e2) { fail(e2); }
       return;
     }
     if (t.dataset.variant !== undefined && !t.closest('#reviewScrim')) {
@@ -982,12 +1003,22 @@
     return `<tr class="${u.reviewed ? 'reviewed' : ''}"><td><b>${esc(u.publisher)}</b><div class="muted" style="font-size:12px">${esc(u.placement)}</div></td>
       <td>${inp('dimensions', 'w')}</td><td>${sel('media_type', ['Static', 'Video'])}</td><td>${inp('length', 's')}</td>
       <td>${sel('build_type', ['image', 'html5', 'video', 'other'])}</td><td>${inp('max_weight', 's')}</td>
-      <td style="font-size:12px">${esc(u.file_format)}</td>
+      <td>${reviewDeliver(u)}</td>
       <td>${variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`)}</td>
       <td class="muted" style="font-size:12px;max-width:220px">${esc(u.note)}</td>
       <td class="rv"><input type="checkbox" class="box" data-ru="${esc(u.id)}" data-rf="reviewed" ${u.reviewed ? 'checked' : ''} aria-label="Reviewed ${esc(u.publisher + ' ' + u.placement)}"></td></tr>`;
   }
-  const UNIT_HEAD = `<thead><tr><th>Publisher / placement</th><th>Dimensions</th><th>Type</th><th>Length</th><th>Build type</th><th>Weight</th><th>Formats</th><th>Build</th><th>Parser note</th><th class="c">Reviewed</th></tr></thead>`;
+  /** Review "Deliver as": pick among the formats this placement accepts (MP4 first for video). */
+  function reviewDeliver(u) {
+    const opts = HWH.formatOptions(u);
+    const cur = HWH.deliverFormat(u);
+    let h = opts.length > 1
+      ? `<select class="dsel" data-ru="${esc(u.id)}" data-rf="deliver_format" aria-label="Deliver as">${opts.map(o => `<option value="${esc(o)}" ${o === cur ? 'selected' : ''}>${esc(HWH.fmtLabel(o))}</option>`).join('')}</select>`
+      : `<b style="font-size:13px">${cur ? esc(HWH.fmtLabel(cur)) : '<span class="muted">—</span>'}</b>`;
+    if (HWH.notMp4(u)) h += '<span class="flag inline">Not MP4</span>';
+    return h + `<div class="muted" style="font-size:11.5px;margin-top:3px">Accepts ${esc(u.file_format) || '—'}</div>`;
+  }
+  const UNIT_HEAD = `<thead><tr><th>Publisher / placement</th><th>Dimensions</th><th>Type</th><th>Length</th><th>Build type</th><th>Weight</th><th>Deliver as</th><th>Build</th><th>Parser note</th><th class="c">Reviewed</th></tr></thead>`;
 
   function renderReview() {
     const r = S.review;

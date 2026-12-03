@@ -203,3 +203,8 @@
   .sub td.rv { text-align: center; white-space: nowrap; }
   .sub .box { width: 30px; height: 28px; }
   .rv-count { font-weight: 600; color: var(--text); }
+
+  /* Deliver-as format */
+  .dsel { background: var(--field); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; font-weight: 600; max-width: 110px; }
+  .dsel:focus-visible { outline: 2px solid var(--pink); outline-offset: 1px; }
+  .flag.inline { margin: 0 0 0 6px; vertical-align: middle; cursor: default; }
