@@ -256,7 +256,7 @@
       open: live.filter(b => !b.delivered).length
     };
     const chip = (k, label) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-filter="${k}">${label}<span class="n">${counts[k]}</span></button>`;
-    h += `<div class="toolbar">${chip('all', 'All')}${chip('static', 'Static')}${counts.html ? chip('html', 'HTML') : ''}${chip('video', 'Video')}${chip('check', 'Needs a look')}${chip('open', 'Not delivered')}
+    h += `<div class="toolbar">${chip('all', 'All Units')}${chip('static', 'Static')}${counts.html ? chip('html', 'HTML') : ''}${chip('video', 'Video')}
       <input class="search" id="search" placeholder="Search size, publisher, format…" value="${esc(S.q)}" aria-label="Search builds"></div>`;
 
     h += buildTable(filtered(live), 'live');
@@ -294,7 +294,7 @@
           <div class="u-size">${esc(b.ad_unit_size || b.dimensions || (b.ratio ? b.ratio + ' ratio' : 'Unsized'))}</div>
           <div class="u-sub">${esc(pubLine || '—')}</div>
           <div class="u-meta">${Number(b.unit_count) ? `${b.unit_count} placement${b.unit_count == 1 ? '' : 's'} on plan` : 'Not on current plan'}</div>
-          ${b.flags ? `<span class="flag" data-open="${esc(b.key)}">Needs a look</span>` : ''}
+          ${b.flags ? `<span class="flag" data-open="${esc(b.key)}" title="Something here needs checking">Click for detail</span>` : ''}
         </div></div></td>
         <td class="val">${esc(b.media_type)}</td>
         <td class="val">${esc(b.length) || dash}</td>
