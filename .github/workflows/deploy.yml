@@ -1,0 +1,56 @@
+# Publishes the tracker to Firebase every time main changes (or on demand from the Actions tab).
+# Needs these repository settings (Settings → Secrets and variables → Actions). See README → Setup.
+#   Variables: HWH_DOMAIN, FIREBASE_PROJECT_ID, FIREBASE_WEB_CONFIG
+#   Secret:    FIREBASE_SERVICE_ACCOUNT  (JSON key of a deploy service account)
+name: Deploy to Firebase
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HWH_DOMAIN: ${{ vars.HWH_DOMAIN }}
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      FIREBASE_WEB_CONFIG: ${{ vars.FIREBASE_WEB_CONFIG }}
+      SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+    steps:
+      - name: Check settings
+        run: |
+          missing=0
+          for v in HWH_DOMAIN FIREBASE_PROJECT_ID FIREBASE_WEB_CONFIG; do
+            if [ -z "${!v}" ]; then echo "::error::Repository variable $v isn't set. See README → Setup."; missing=1; fi
+          done
+          if [ -z "$SA_JSON" ]; then echo "::error::Repository secret FIREBASE_SERVICE_ACCOUNT isn't set. See README → Setup."; missing=1; fi
+          exit $missing
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Fill in HWH settings
+        run: node .github/scripts/fill-settings.js
+
+      - name: Install and test the server function
+        working-directory: functions
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+
+      - name: Deploy
+        run: |
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
+          printf '%s' "$SA_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          npx --yes firebase-tools@latest deploy \
+            --project "$FIREBASE_PROJECT_ID" \
+            --only hosting,firestore:rules,functions \
+            --force --non-interactive

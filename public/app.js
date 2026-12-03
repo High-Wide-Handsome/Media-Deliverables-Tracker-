@@ -8,8 +8,8 @@
  * Everything shared lives in store.js; this file only renders and reacts.
  */
 {
-  /** The tracker's claude.ai link, used for "Copy link to this campaign". Set after publishing. */
-  const APP_URL = 'https://claude.ai/artifact/PX5ycPKF98fMVvuVPiEGss';
+  /** This site's address, used for "Copy link to this campaign". */
+  const appUrl = () => location.origin + location.pathname;
 
   const TRACK = [['hwh_review', 'HWH review'], ['brand_review', 'Brand review'], ['brand_approved', 'Brand approved'], ['delivered', 'Delivered']];
   const PLAN_FIELDS = ['publisher', 'ad_unit_size', 'media_type', 'length', 'platform', 'dimensions', 'ratio', 'max_weight', 'file_format',
@@ -18,7 +18,7 @@
     'creative_guidelines', 'cta', 'publishers', 'platforms', 'other_info'];
 
   const S = {
-    started: false, dbMissing: false, canWrite: true, myName: '',
+    started: false, dbMissing: false, setupMissing: false, signedIn: false, wrongAccount: '', canWrite: true, myName: '',
     campaigns: null, campaignsErr: '', stale: false,
     cid: null, raw: null, data: null, campaignErr: '', campaignStale: false, unsubOne: null,
     tab: 'home', filter: 'all', q: '', open: new Set(), showExcluded: false, showArchived: false,
@@ -185,7 +185,8 @@
     document.body.classList.toggle('is-home', home);
     document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
     $('#who').textContent = (S.myName || '').split(' ')[0] || 'Account';
-    $('#whoBtn').disabled = home || !S.data;
+    $('#whoBtn').style.visibility = S.signedIn ? '' : 'hidden';
+    document.querySelectorAll('#menu .cmenu').forEach(el => { el.style.display = home || !S.data ? 'none' : ''; });
     if (home || !S.data) return;
     $('#mArchive').textContent = S.data.campaign.status === 'Archived' ? 'Restore this campaign' : 'Archive this campaign';
     $('#mArchive').style.display = S.canWrite ? '' : 'none';
@@ -207,7 +208,6 @@
 
   function banners() {
     let h = '';
-    if (!S.canWrite) h += `<div class="banner">You have view access to this tracker, so you can look but not change anything. Ask its owner for Contributor access.</div>`;
     if (S.campaignStale || S.stale) h += `<div class="banner">Can't reach the tracker's storage right now. What you see may be out of date.</div>`;
     return h;
   }
@@ -358,7 +358,7 @@
   function renderPlan() {
     const d = S.data;
     let h = banners() + `<div class="titlebar"><div><div class="eyebrow">${esc(d.campaign.name)}</div><h1 style="cursor:default">Full media plan</h1></div>
-      <div class="actions"><button class="btn pink" data-export>Download Excel</button></div></div>
+      <div class="actions"><button class="btn" data-export>Download Excel</button><button class="btn pink" data-gsheet>Google Sheet</button></div></div>
       <p class="muted" style="margin:0 0 14px">All ${d.units.length} placements, with every spec Claude found. To correct a value the team builds to, click it on the Tracker; those edits are kept when a new plan is uploaded.</p>`;
     if (!d.units.length) { $('#main').innerHTML = h + `<div class="tablewrap"><div class="empty">No plan uploaded yet.</div></div>`; return; }
     h += `<div class="tablewrap"><table><thead><tr>${PLAN_VIEW.map(c => `<th>${c[1]}</th>`).join('')}</tr></thead><tbody>`;
@@ -377,8 +377,7 @@
     if (!d.sources.length) { $('#main').innerHTML = h + `<div class="tablewrap"><div class="empty">No documents yet.</div></div>`; return; }
     h += `<div class="tablewrap"><table><thead><tr><th>Document</th><th>Kind</th><th>Status</th><th>Added by</th><th>Added</th><th>Note</th></tr></thead><tbody>`;
     d.sources.slice().reverse().forEach(s => {
-      const nm = s.asset_id && /^[A-Za-z0-9_-]+$/.test(s.asset_id)
-        ? `<a href="/_blob/${esc(s.asset_id)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name);
+      const nm = esc(s.name);
       h += `<tr class="row"><td>${nm}</td><td><span class="kind">${esc(s.kind)}</span></td>
         <td>${s.status === 'Active' ? 'In use' : '<span class="muted">Replaced</span>'}</td><td>${esc(name(s.added_by))}</td><td class="val">${esc(fmt(s.added_at))}</td>
         <td class="muted" style="font-size:12.5px">${esc(s.note)}</td></tr>`;
@@ -395,8 +394,19 @@
   }
 
   function renderHome() {
+    if (S.setupMissing) {
+      $('#main').innerHTML = `<div class="empty"><h2>The tracker isn't set up yet</h2><p>Whoever deploys it needs to add the Firebase settings and the HWH email domain. See “Setup” in the README on GitHub.</p></div>`;
+      return;
+    }
     if (S.dbMissing) {
-      $('#main').innerHTML = `<div class="empty"><h2>Sign in to use the tracker</h2><p>Campaigns are saved to this page's shared storage, which needs you to be signed in to Claude. Open the tracker in claude.ai, signed in with your HWH account.</p></div>`;
+      $('#main').innerHTML = `<div class="empty"><h2>Couldn't start the tracker</h2><p>Part of the page didn't load. Check your connection and reload.</p></div>`;
+      return;
+    }
+    if (!S.signedIn) {
+      $('#main').innerHTML = `<div class="empty"><h2>HWH Media Tracker</h2>
+        ${S.wrongAccount
+          ? `<p>You're signed in as ${esc(S.wrongAccount)}. The tracker is for HWH accounts (@${esc(Store.domain())}) only.</p><button class="btn pink" id="switchAccount">Use my HWH account</button>`
+          : `<p>Sign in with your HWH Google account (@${esc(Store.domain())}) to see and track campaigns.</p><button class="btn pink" id="signIn">Sign in with Google</button>`}</div>`;
       return;
     }
     if (S.campaignsErr) {
@@ -437,7 +447,7 @@
 
   function render() {
     renderHeader();
-    if (S.tab === 'home') { renderHome(); return; }
+    if (S.tab === 'home' || !S.signedIn) { renderHome(); return; }
     if (S.campaignErr) {
       $('#main').innerHTML = `<div class="empty"><h2>Couldn't open this campaign</h2><p>${esc(S.campaignErr)}</p><a href="#" class="btn">← All campaigns</a></div>`;
       return;
@@ -473,7 +483,7 @@
     $('#menu').classList.remove('open');
     render();
     window.scrollTo(0, 0);
-    if (!cid || S.dbMissing || !S.started) return;
+    if (!cid || S.dbMissing || !S.started || !S.signedIn) return;
     S.unsubOne = Store.watchCampaign(cid,
       (raw) => { if (S.cid !== cid) return; S.raw = raw; S.data = derive(raw); S.campaignStale = false; scheduleRender(); },
       () => { if (S.cid === cid) { S.campaignStale = true; scheduleRender(); } },
@@ -528,12 +538,8 @@
 
   async function copyLink() {
     $('#menu').classList.remove('open');
-    if (!APP_URL) {
-      await ask({ title: 'Link to this campaign', text: 'Use Share → Copy link at the top of this page while this campaign is open. The link opens straight to it.', ok: 'Got it', cancel: false });
-      return;
-    }
-    const link = APP_URL + '#c-' + S.cid;
-    const ok = await ask({ title: 'Link to this campaign', text: 'Anyone at HWH with access to the tracker can open it.', input: link, readonly: true, ok: 'Copy', cancel: 'Close' });
+    const link = appUrl() + '#c-' + S.cid;
+    const ok = await ask({ title: 'Link to this campaign', text: 'Anyone at HWH can open it after signing in.', input: link, readonly: true, ok: 'Copy', cancel: 'Close' });
     if (ok) {
       try { await navigator.clipboard.writeText(link); toast('Link copied.'); } catch (e) { toast('Select the link and copy it.', true); }
     }
@@ -577,55 +583,137 @@
     try { await savePlanUnits(units, false); busy(false); syncCounts(); toast('Placement removed.'); } catch (e) { fail(e); }
   }
 
-  /* ---------------- Excel export ---------------- */
+  /* ---------------- exports: Excel file and Google Sheet ---------------- */
+
+  /** The three tabs both exports share: [{title, head, rows, widths}]. */
+  function exportTabs(d) {
+    const yes = (v) => v ? 'Yes' : '';
+    return [
+      { title: 'Builds',
+        head: ['Ad unit size', 'Media type', 'Length', 'Dimensions', 'Ratio', 'Max weight', 'File format', 'Creative guidelines', 'CTA',
+          'HWH review', 'Brand review', 'Brand approved', 'Delivered', 'Status', 'Publishers', 'Platforms', 'Placements', 'Check',
+          'Merge notes', 'Team notes', 'Other info', 'HWH review by', 'Brand review by', 'Brand approved by', 'Delivered by', 'Edited on tracker'],
+        rows: d.builds.map(b => [b.ad_unit_size, b.media_type, b.length, b.dimensions, b.ratio, b.max_weight, b.file_format, b.creative_guidelines, b.cta,
+          yes(b.hwh_review), yes(b.brand_review), yes(b.brand_approved), yes(b.delivered), b.status, b.publishers, b.platforms, Number(b.unit_count) || 0,
+          b.flags, b.merge_notes, b.notes, b.other_info,
+          ...TRACK.map(t => b[t[0] + '_by'] ? name(b[t[0] + '_by']) + ' · ' + fmt(b[t[0] + '_at']) : ''), b.edited_fields]),
+        widths: [14, 14, 8, 12, 10, 11, 16, 50, 8, 10, 10, 10, 10, 11, 30, 20, 10, 40, 40, 40, 40, 24, 24, 24, 24, 20] },
+      { title: 'Full Media Plan',
+        head: ['Publisher', 'Ad unit size', 'Media type', 'Length', 'Platform', 'Dimensions', 'Ratio', 'Max weight', 'File format', 'Creative guidelines',
+          'CTA', 'Other info', 'Placement / line item', 'Build type', 'Parser note', 'Source documents', 'Build separately', 'Build'],
+        rows: d.units.map(u => [u.publisher, u.ad_unit_size, u.media_type, u.length, u.platform, u.dimensions, u.ratio, u.max_weight, u.file_format,
+          u.creative_guidelines, u.cta, u.other_info, u.placement, u.build_type, u.note, u.source, u.variant, u.build_id]),
+        widths: [18, 12, 10, 8, 14, 12, 8, 10, 16, 50, 8, 40, 28, 10, 30, 24, 10, 36] },
+      { title: 'Sources',
+        head: ['Name', 'Kind', 'Status', 'Added by', 'Added', 'Note'],
+        rows: d.sources.map(s => [s.name, s.kind, s.status === 'Active' ? 'In use' : 'Replaced', name(s.added_by), fmt(s.added_at), s.note]),
+        widths: [40, 8, 10, 20, 16, 40] }
+    ];
+  }
+  const fileTitle = (d) => 'HWH Media Tracker - ' + String(d.campaign.name).replace(/[\\/:*?"<>|]+/g, ' ').trim();
+
   async function exportXlsx() {
     $('#menu').classList.remove('open');
     const d = S.data;
     if (!d) return;
-    const downloads = await claude.use('downloads');
-    if (!downloads) { toast('Downloads aren\'t available in this view. Open the tracker in claude.ai.', true); return; }
     busy(true, 'Building the Excel file…');
     try {
       await Extract.load(Extract.XLSX_SRC);
-      const ids = new Set();
-      d.builds.forEach(b => TRACK.forEach(t => { if (b[t[0] + '_by']) ids.add(b[t[0] + '_by']); }));
-      d.sources.forEach(s => { if (s.added_by) ids.add(s.added_by); });
-      await new Promise(r => { ids.forEach(id => name(id)); setTimeout(r, 600); });
-
       const wb = XLSX.utils.book_new();
-      const add = (title, head, rows, widths) => {
-        const ws = XLSX.utils.aoa_to_sheet([head].concat(rows));
-        ws['!cols'] = head.map((h, i) => ({ wch: widths[i] || 16 }));
-        ws['!freeze'] = { xSplit: 0, ySplit: 1 };
-        XLSX.utils.book_append_sheet(wb, ws, title);
-      };
-      const yes = (v) => v ? 'Yes' : '';
-      add('Builds',
-        ['Ad unit size', 'Media type', 'Length', 'Dimensions', 'Ratio', 'Max weight', 'File format', 'Creative guidelines', 'CTA',
-          'HWH review', 'Brand review', 'Brand approved', 'Delivered', 'Status', 'Publishers', 'Platforms', 'Placements', 'Check',
-          'Merge notes', 'Team notes', 'Other info', 'HWH review by', 'Brand review by', 'Brand approved by', 'Delivered by', 'Edited on tracker'],
-        d.builds.map(b => [b.ad_unit_size, b.media_type, b.length, b.dimensions, b.ratio, b.max_weight, b.file_format, b.creative_guidelines, b.cta,
-          yes(b.hwh_review), yes(b.brand_review), yes(b.brand_approved), yes(b.delivered), b.status, b.publishers, b.platforms, Number(b.unit_count) || 0,
-          b.flags, b.merge_notes, b.notes, b.other_info,
-          ...TRACK.map(t => b[t[0] + '_by'] ? name(b[t[0] + '_by']) + ' · ' + fmt(b[t[0] + '_at']) : ''), b.edited_fields]),
-        [14, 14, 8, 12, 10, 11, 16, 50, 8, 10, 10, 10, 10, 11, 30, 20, 10, 40, 40, 40, 40, 24, 24, 24, 24, 20]);
-      add('Full Media Plan',
-        ['Publisher', 'Ad unit size', 'Media type', 'Length', 'Platform', 'Dimensions', 'Ratio', 'Max weight', 'File format', 'Creative guidelines',
-          'CTA', 'Other info', 'Placement / line item', 'Build type', 'Parser note', 'Source documents', 'Build separately', 'Build'],
-        d.units.map(u => [u.publisher, u.ad_unit_size, u.media_type, u.length, u.platform, u.dimensions, u.ratio, u.max_weight, u.file_format,
-          u.creative_guidelines, u.cta, u.other_info, u.placement, u.build_type, u.note, u.source, u.variant, u.build_id]),
-        [18, 12, 10, 8, 14, 12, 8, 10, 16, 50, 8, 40, 28, 10, 30, 24, 10, 36]);
-      add('Sources', ['Name', 'Kind', 'Status', 'Added by', 'Added', 'Note'],
-        d.sources.map(s => [s.name, s.kind, s.status === 'Active' ? 'In use' : 'Replaced', name(s.added_by), fmt(s.added_at), s.note]),
-        [40, 8, 10, 20, 16, 40]);
+      exportTabs(d).forEach(t => {
+        const ws = XLSX.utils.aoa_to_sheet([t.head].concat(t.rows));
+        ws['!cols'] = t.head.map((h, i) => ({ wch: t.widths[i] || 16 }));
+        XLSX.utils.book_append_sheet(wb, ws, t.title);
+      });
       const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = fileTitle(d) + '.xlsx';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
       busy(false);
-      const fname = 'HWH Media Tracker - ' + String(d.campaign.name).replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.xlsx';
-      await downloads.save({ filename: fname, data: new Blob([buf]) });
+    } catch (e) { fail(e); }
+  }
+
+  /** Calls a Google API with the export token; throws {status, message} on failure. */
+  async function gapi(token, method, url, body) {
+    const res = await fetch(url, {
+      method: method,
+      headers: Object.assign({ Authorization: 'Bearer ' + token }, body ? { 'Content-Type': 'application/json' } : {}),
+      body: body ? JSON.stringify(body) : undefined
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw { status: res.status, message: (data.error && data.error.message) || res.statusText };
+    return data;
+  }
+
+  /**
+   * Creates the campaign's Google Sheet in the exporter's Drive (shared with HWH),
+   * or rewrites it when this person made it before. Same tabs as the Excel file.
+   */
+  async function exportGoogleSheet() {
+    $('#menu').classList.remove('open');
+    const d = S.data;
+    if (!d) return;
+    let token;
+    try { token = await Store.googleToken(); } catch (e) { if (!e.cancelled) fail(e); return; }
+    busy(true, 'Updating the Google Sheet…');
+    const tabs = exportTabs(d);
+    const cellText = (v) => (typeof v === 'number' ? v : String(v == null ? '' : v).slice(0, 49000));
+    const API = 'https://sheets.googleapis.com/v4/spreadsheets';
+    try {
+      let id = d.campaign.sheet_id || '';
+      let meta = null;
+      if (id) {
+        try { meta = await gapi(token, 'GET', API + '/' + encodeURIComponent(id) + '?fields=sheets.properties'); } catch (e) { meta = null; }
+        const titles = meta ? meta.sheets.map(s => s.properties.title) : [];
+        if (!meta || tabs.some(t => titles.indexOf(t.title) < 0)) { id = ''; meta = null; }
+      }
+      let created = false;
+      if (!id) {
+        const made = await gapi(token, 'POST', API, {
+          properties: { title: fileTitle(d) },
+          sheets: tabs.map(t => ({ properties: { title: t.title, gridProperties: { frozenRowCount: 1 } } }))
+        });
+        id = made.spreadsheetId;
+        meta = { sheets: made.sheets };
+        created = true;
+      } else {
+        await gapi(token, 'POST', API + '/' + id + '/values:batchClear', { ranges: tabs.map(t => "'" + t.title + "'") });
+      }
+      await gapi(token, 'POST', API + '/' + id + '/values:batchUpdate', {
+        valueInputOption: 'RAW',
+        data: tabs.map(t => ({ range: "'" + t.title + "'!A1", values: [t.head].concat(t.rows.map(r => r.map(cellText))) }))
+      });
+      if (created) {
+        const sheetIdOf = (title) => meta.sheets.find(s => s.properties.title === title).properties.sheetId;
+        await gapi(token, 'POST', API + '/' + id + ':batchUpdate', {
+          requests: tabs.flatMap(t => [
+            { repeatCell: { range: { sheetId: sheetIdOf(t.title), startRowIndex: 0, endRowIndex: 1 },
+              cell: { userEnteredFormat: { textFormat: { bold: true }, backgroundColor: { red: 0.933, green: 0.925, blue: 0.906 } } },
+              fields: 'userEnteredFormat(textFormat,backgroundColor)' } },
+            ...t.widths.map((w, i) => ({ updateDimensionProperties: { range: { sheetId: sheetIdOf(t.title), dimension: 'COLUMNS', startIndex: i, endIndex: i + 1 },
+              properties: { pixelSize: Math.round(w * 7.5) }, fields: 'pixelSize' } }))
+          ])
+        }).catch(() => {});
+        // Let anyone at HWH with the link edit it, as the Apps Script version did. Workspace policy may refuse; that's fine.
+        await gapi(token, 'POST', 'https://www.googleapis.com/drive/v3/files/' + id + '/permissions?sendNotificationEmail=false&supportsAllDrives=true',
+          { type: 'domain', domain: Store.domain(), role: 'writer', allowFileDiscovery: false }).catch(() => {});
+      }
+      const url = 'https://docs.google.com/spreadsheets/d/' + id + '/edit';
+      await Store.updateCampaign(S.cid, { sheet_id: id, sheet_url: url, sheet_by: Store.me() || '', sheet_at: Date.now() });
+      busy(false);
+      const open = await ask({ title: created ? 'Google Sheet created' : 'Google Sheet updated',
+        text: created ? 'It\'s in your Google Drive, and anyone at HWH with the link can edit it. Click Google Sheet again any time to refresh it.' : 'It now matches the tracker.',
+        ok: 'Open the sheet', cancel: 'Close' });
+      if (open) window.open(url, '_blank', 'noopener');
     } catch (e) {
       busy(false);
-      if (e && e.code === 'declined') return;
-      toast(e && e.code ? 'The download didn\'t go through. Try again.' : ((e && e.message) || 'The download didn\'t go through.'), true);
+      if (e && e.status === 401) { Store.dropGoogleToken(); toast('Google\'s permission expired. Click Google Sheet again.', true); return; }
+      if (e && e.status === 403 && /has not been used|disabled/i.test(e.message || '')) {
+        toast('The Google Sheets API isn\'t turned on for this tracker\'s Google Cloud project. Ask whoever set it up (see the README).', true); return;
+      }
+      fail(e && e.message ? new Error('Couldn\'t create the Google Sheet: ' + e.message) : e);
     }
   }
 
@@ -647,7 +735,13 @@
     if (ac) { archiveCampaign(ac.dataset.archiveCampaign); return; }
     const rc = t.closest('[data-restore-campaign]');
     if (rc) { restoreCampaign(rc.dataset.restoreCampaign); return; }
-    if (t.closest('[data-export]') || t.closest('#sheetBtn')) { exportXlsx(); return; }
+    if (t.closest('[data-export]')) { exportXlsx(); return; }
+    if (t.closest('[data-gsheet]') || t.closest('#sheetBtn')) { exportGoogleSheet(); return; }
+    if (t.closest('#signIn') || t.closest('#switchAccount')) {
+      const go2 = S.wrongAccount ? Store.signOut().then(() => Store.signIn()) : Store.signIn();
+      go2.catch(fail);
+      return;
+    }
 
     const f = t.closest('[data-filter]');
     if (f) { S.filter = f.dataset.filter; render(); return; }
@@ -748,9 +842,11 @@
   }
 
   /* ---------------- menu ---------------- */
-  $('#whoBtn').addEventListener('click', () => { if (S.data && S.tab !== 'home') $('#menu').classList.toggle('open'); });
+  $('#whoBtn').addEventListener('click', () => { if (S.signedIn) $('#menu').classList.toggle('open'); });
   $('#mRename').addEventListener('click', () => { $('#menu').classList.remove('open'); rename(); });
   $('#mXlsx').addEventListener('click', exportXlsx);
+  $('#mGsheet').addEventListener('click', exportGoogleSheet);
+  $('#mSignOut').addEventListener('click', () => { $('#menu').classList.remove('open'); Store.signOut(); });
   $('#mLink').addEventListener('click', copyLink);
   $('#mArchive').addEventListener('click', () => {
     $('#menu').classList.remove('open');
@@ -939,8 +1035,7 @@
     try {
       for (const p of r.fresh) {
         busy(true, 'Saving ' + esc(p.name) + '…');
-        const assetId = await Store.uploadOriginal(p.file);
-        await Store.addSource(S.cid, { name: p.name, kind: p.kind, text: p.text, images: p.images, note: p.note, asset_id: assetId, status: 'Active' });
+        await Store.addSource(S.cid, { name: p.name, kind: p.kind, text: p.text, images: p.images, note: p.note, status: 'Active' });
       }
       for (const id of r.removeIds) await Store.setSourceStatus(S.cid, id, 'Removed');
       busy(true, 'Saving the plan…');
@@ -966,17 +1061,29 @@
 
   /* ---------------- start ---------------- */
   window.addEventListener('hashchange', fromHash);
-  render();
-  (async () => {
-    const r = await Store.init().catch(() => ({ ok: false }));
-    S.started = true;
-    if (!r.ok) { S.dbMissing = true; fromHash(); return; }
-    S.canWrite = r.canWrite;
-    Store.myName().then(n => { S.myName = n; renderHeader(); });
-    Store.watchCampaigns(
-      (list) => { S.campaigns = list; S.stale = false; S.campaignsErr = ''; scheduleRender(); },
-      () => { S.stale = true; scheduleRender(); },
-      (e) => { S.campaignsErr = e.message; scheduleRender(); });
-    fromHash();
-  })();
+  const boot = Store.init(window.HWH_CONFIG);
+  S.started = true;
+  if (!boot.ok) {
+    S.setupMissing = boot.reason === 'setup';
+    S.dbMissing = boot.reason !== 'setup';
+    render();
+  } else {
+    render();
+    let unsubList = null;
+    Store.onAuth((a) => {
+      if (unsubList) { unsubList(); unsubList = null; }
+      if (S.unsubOne) { S.unsubOne(); S.unsubOne = null; }
+      S.signedIn = a.state === 'in';
+      S.wrongAccount = a.state === 'wrong' ? a.email : '';
+      S.myName = a.name || '';
+      S.campaigns = null; S.cid = null; S.data = null;
+      if (S.signedIn) {
+        unsubList = Store.watchCampaigns(
+          (list) => { S.campaigns = list; S.stale = false; S.campaignsErr = ''; scheduleRender(); },
+          () => { S.stale = true; scheduleRender(); },
+          (e) => { S.campaignsErr = e.message; scheduleRender(); });
+      }
+      fromHash();
+    });
+  }
 }

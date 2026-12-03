@@ -1,9 +1,10 @@
 /**
- * Shared data for the tracker, kept in the page's Claude database (`db`).
- * Everyone at HWH who opens the tracker sees the same campaigns, live.
+ * Shared data for the tracker, kept in Firebase (Cloud Firestore), plus Google sign-in.
+ * Everyone at HWH who signs in sees the same campaigns, live.
  *
+ *   people/{uid}                    display name + email of everyone who has signed in
  *   campaigns/{cid}                 name, status, progress counts, current plan version
- *   campaigns/{cid}/plan/{v}-{i}    the extracted ad units, in chunks (a document holds 256 KB)
+ *   campaigns/{cid}/plan/{v}-{i}    the extracted ad units, in chunks (a document holds 1 MB)
  *   campaigns/{cid}/builds/{key}    team progress per build: checkboxes, notes, edits, removed
  *   campaigns/{cid}/sources/{sid}   documents read: name, extracted text, who added it
  *   campaigns/{cid}/images/{iid}    screenshots and scanned pages, as JPEG data URLs
@@ -12,26 +13,91 @@
  * Builds aren't stored as such: the page groups the plan's units with merge.js
  * every time, and keys each build's team progress by a hash of its merge key.
  * That's what keeps checkboxes attached when a revised plan is uploaded.
+ *
+ * Who may read and write is enforced by firestore.rules (HWH Google accounts only).
  */
 var Store = (function () {
-  var db = null, user = null, me = null, canWrite = false;
+  var cfg = null, db = null, auth = null, me = null, meName = '';
   var queues = {};
-  var nameCache = {}, nameWaiters = null;
-  var CHUNK_BYTES = 180000;
+  var nameCache = {}, nameCbs = [], peopleUnsub = null;
+  var CHUNK_BYTES = 700000;
 
-  async function init() {
-    var res = await Promise.all([claude.use('db'), claude.use('user')]);
-    db = res[0]; user = res[1];
-    if (!db) return { ok: false };
-    if (user) {
-      me = await user.id().catch(function () { return null; });
-      var w = await Promise.resolve(user.can('data.write')).catch(function () { return null; });
-      canWrite = w !== false;
-    } else {
-      canWrite = true;
+  /** Reads public/config.js. Resolves {ok} or {ok:false, reason}. */
+  function init(config) {
+    cfg = config || {};
+    var fb = cfg.firebase;
+    if (typeof fb === 'string') { try { fb = JSON.parse(fb); } catch (e) { fb = null; } }
+    if (!fb || !fb.apiKey || !cfg.domain || cfg.domain.indexOf('__') === 0) {
+      return { ok: false, reason: 'setup' };
     }
-    return { ok: true, me: me, canWrite: canWrite };
+    if (!window.firebase) return { ok: false, reason: 'load' };
+    firebase.initializeApp(fb);
+    auth = firebase.auth();
+    db = firebase.firestore();
+    db.settings({ ignoreUndefinedProperties: true, merge: true });
+    return { ok: true };
   }
+
+  function domain() { return String(cfg && cfg.domain || '').toLowerCase(); }
+  function allowed(u) {
+    return !!(u && u.email && u.emailVerified && u.email.toLowerCase().split('@')[1] === domain());
+  }
+
+  /** cb({state: 'out' | 'wrong' | 'in', email, name}) on every sign-in change. */
+  function onAuth(cb) {
+    auth.onAuthStateChanged(function (u) {
+      if (peopleUnsub) { peopleUnsub(); peopleUnsub = null; }
+      if (!u) { me = null; cb({ state: 'out' }); return; }
+      if (!allowed(u)) { me = null; cb({ state: 'wrong', email: u.email || '' }); return; }
+      me = u.uid;
+      meName = u.displayName || u.email.split('@')[0];
+      nameCache[me] = meName;
+      db.doc('people/' + me).set({ name: meName, email: u.email, last_seen: Date.now() }, { merge: true }).catch(function () {});
+      peopleUnsub = db.collection('people').onSnapshot(function (s) {
+        s.docs.forEach(function (d) { nameCache[d.id] = d.data().name || 'Someone'; });
+        var cbs = nameCbs; nameCbs = [];
+        cbs.forEach(function (f) { f(); });
+      }, function () {});
+      cb({ state: 'in', email: u.email, name: meName });
+    });
+  }
+
+  function signIn() {
+    var provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ hd: domain(), prompt: 'select_account' });
+    return auth.signInWithPopup(provider).catch(function (e) {
+      if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) {
+        return auth.signInWithRedirect(provider);
+      }
+      if (e && (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request')) return null;
+      throw new Error('Sign-in didn\'t work: ' + ((e && e.message) || 'unknown error'));
+    });
+  }
+  function signOut() { gTok = null; return auth.signOut(); }
+
+  /**
+   * A Google access token that can create and update Sheets the tracker makes
+   * (drive.file scope: only files this app created, never the rest of Drive).
+   * Asked for the first time someone exports, not at sign-in. Call from a click.
+   */
+  var gTok = null, gExp = 0;
+  function googleToken() {
+    if (gTok && Date.now() < gExp) return Promise.resolve(gTok);
+    var provider = new firebase.auth.GoogleAuthProvider();
+    provider.addScope('https://www.googleapis.com/auth/drive.file');
+    provider.setCustomParameters({ hd: domain(), login_hint: auth.currentUser.email });
+    return auth.currentUser.reauthenticateWithPopup(provider).then(function (r) {
+      gTok = r && r.credential && r.credential.accessToken;
+      if (!gTok) throw new Error('Google didn\'t grant access to create the sheet. Try again.');
+      gExp = Date.now() + 50 * 60 * 1000;
+      return gTok;
+    }, function (e) {
+      if (e && (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request')) throw Object.assign(new Error('cancelled'), { cancelled: true });
+      if (e && e.code === 'auth/popup-blocked') throw new Error('Your browser blocked the Google window. Allow pop-ups for this site and try again.');
+      throw new Error('Couldn\'t get Google\'s permission to create the sheet: ' + ((e && e.message) || 'unknown error'));
+    });
+  }
+  function dropGoogleToken() { gTok = null; }
 
   function now() { return Date.now(); }
   function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
@@ -46,7 +112,7 @@ var Store = (function () {
     return 'b' + fnv(buildId, 2166136261) + fnv(buildId, 3141592653);
   }
 
-  /** One write at a time per document, as the database asks. */
+  /** One write at a time per document. */
   function queued(path, fn) {
     var prev = queues[path] || Promise.resolve();
     var next = prev.catch(function () {}).then(fn);
@@ -56,46 +122,23 @@ var Store = (function () {
 
   function friendly(e) {
     var code = e && e.code;
-    if (code === 'quota_exceeded') return new Error('The tracker\'s storage is full. Archive or clear out old campaigns, then try again.');
-    if (code === 'invalid_argument') return new Error('That change couldn\'t be saved. You may only have view access to this tracker.');
-    if (code === 'resource_exhausted') return new Error('Too many changes at once. Wait a moment and try again.');
-    if (code === 'revoked') return new Error('Your access to this tracker changed. Reload the page.');
+    if (code === 'permission-denied') return new Error('Your account isn\'t allowed to change the tracker. Sign in with your HWH Google account.');
+    if (code === 'resource-exhausted') return new Error('The tracker\'s storage is over its limit for now. Try again later, or ask whoever set up Firebase to check the plan.');
+    if (code === 'unauthenticated') return new Error('You\'ve been signed out. Sign in again.');
     return new Error('Couldn\'t reach the tracker\'s storage. Check your connection and try again.');
   }
 
   async function write(path, fn) {
-    try {
-      return await queued(path, fn);
-    } catch (e) {
-      if (e && e.code === 'unavailable') {
-        await new Promise(function (r) { setTimeout(r, 400 + Math.random() * 600); });
-        try { return await queued(path, fn); } catch (e2) { throw friendly(e2); }
-      }
-      throw friendly(e);
-    }
+    try { return await queued(path, fn); } catch (e) { throw friendly(e); }
   }
 
   function setDoc(path, data) { return write(path, function () { return db.doc(path).set(data); }); }
   function delDoc(path) { return write(path, function () { return db.doc(path).delete(); }); }
-
-  /** Merge into a document, creating it with `full` when it doesn't exist yet. */
-  function patchDoc(path, partial, full) {
-    return write(path, async function () {
-      var ref = db.doc(path);
-      try {
-        await ref.update(partial);
-      } catch (e) {
-        if (!e || e.code !== 'invalid_argument') throw e;
-        var snap = await ref.get();
-        if (snap.exists) throw e;
-        await ref.set(full || partial);
-      }
-    });
-  }
+  /** Merge into a document (nested maps merge, arrays replace), creating it if needed. */
+  function patchDoc(path, partial) { return write(path, function () { return db.doc(path).set(partial, { merge: true }); }); }
 
   /* ---------------- subscriptions ---------------- */
 
-  /** Calls back with a sorted campaign list, then on every change. */
   function watchCampaigns(cb, onStale, onError) {
     var timer = setTimeout(function () { onStale && onStale(); }, 10000);
     return db.collection('campaigns').onSnapshot(function (snap) {
@@ -200,9 +243,8 @@ var Store = (function () {
   /* ---------------- builds (team progress) ---------------- */
 
   function patchBuild(cid, key, partial, snapshot) {
-    var full = Object.assign({ status: 'Active', checks: {}, notes: '', edits: [], first_seen: now() }, partial);
-    if (snapshot) { partial = Object.assign({}, partial, { snapshot: snapshot }); full.snapshot = snapshot; }
-    return patchDoc('campaigns/' + cid + '/builds/' + key, partial, full);
+    if (snapshot) partial = Object.assign({}, partial, { snapshot: snapshot });
+    return patchDoc('campaigns/' + cid + '/builds/' + key, partial);
   }
 
   function deleteBuild(cid, key) { return delDoc('campaigns/' + cid + '/builds/' + key); }
@@ -219,8 +261,7 @@ var Store = (function () {
     }
     await setDoc('campaigns/' + cid + '/sources/' + sid, {
       name: src.name, kind: src.kind, status: src.status || 'Active', note: src.note || '',
-      text: src.text || '', image_ids: imageIds, asset_id: src.asset_id || '',
-      added_by: me || '', added_at: now()
+      text: src.text || '', image_ids: imageIds, added_by: me || '', added_at: now()
     });
     return sid;
   }
@@ -238,51 +279,24 @@ var Store = (function () {
     return out;
   }
 
-  /** Keeps the original file, where this viewer may upload. Best effort. */
-  async function uploadOriginal(file) {
-    try {
-      var assets = await claude.use('assets');
-      if (!assets) return '';
-      var r = await assets.upload(file);
-      return r && r.id ? r.id : '';
-    } catch (e) { return ''; }
-  }
-
   /* ---------------- people ---------------- */
 
-  /** Display name for a stored user id; fetches unknown names and calls onNew once they arrive. */
+  /** Display name for a stored user id. Unknown ids show '…' and onNew fires when names arrive. */
   function nameOf(id, onNew) {
     if (!id) return '';
     if (id in nameCache) return nameCache[id];
-    if (!user) return 'Someone';
-    if (!nameWaiters) {
-      nameWaiters = { ids: {}, cbs: [] };
-      setTimeout(function () {
-        var batch = nameWaiters; nameWaiters = null;
-        var ids = Object.keys(batch.ids);
-        Promise.resolve(user.profiles(ids)).then(function (ps) {
-          ids.forEach(function (i) { nameCache[i] = (ps && ps[i] && ps[i].name) || 'Someone'; });
-        }).catch(function () {
-          ids.forEach(function (i) { nameCache[i] = 'Someone'; });
-        }).then(function () { batch.cbs.forEach(function (cb) { cb(); }); });
-      }, 30);
-    }
-    nameWaiters.ids[id] = 1;
-    if (onNew && nameWaiters.cbs.indexOf(onNew) < 0) nameWaiters.cbs.push(onNew);
-    return '…';
-  }
-
-  async function myName() {
-    if (!user) return '';
-    try { var p = await user.me(); return (p && p.name) || ''; } catch (e) { return ''; }
+    if (onNew && nameCbs.indexOf(onNew) < 0) nameCbs.push(onNew);
+    return 'Someone';
   }
 
   return {
-    init: init, keyFor: keyFor, me: function () { return me; }, canWrite: function () { return canWrite; },
+    init: init, onAuth: onAuth, signIn: signIn, signOut: signOut, domain: domain,
+    googleToken: googleToken, dropGoogleToken: dropGoogleToken,
+    keyFor: keyFor, me: function () { return me; }, myName: function () { return meName; },
     watchCampaigns: watchCampaigns, watchCampaign: watchCampaign,
     createCampaign: createCampaign, updateCampaign: updateCampaign,
     savePlan: savePlan, patchBuild: patchBuild, deleteBuild: deleteBuild,
-    addSource: addSource, setSourceStatus: setSourceStatus, loadImages: loadImages, uploadOriginal: uploadOriginal,
-    nameOf: nameOf, myName: myName
+    addSource: addSource, setSourceStatus: setSourceStatus, loadImages: loadImages,
+    nameOf: nameOf, region: function () { return (cfg && cfg.region) || 'us-central1'; }
   };
 })();

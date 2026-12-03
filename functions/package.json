@@ -1,0 +1,15 @@
+{
+  "name": "hwh-media-tracker-functions",
+  "private": true,
+  "description": "Server function that reads media plans and specs with Claude for the HWH Media Tracker.",
+  "main": "index.js",
+  "engines": { "node": "22" },
+  "scripts": {
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "firebase-admin": "^14.5.1",
+    "firebase-functions": "^7.4.0"
+  }
+}

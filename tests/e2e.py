@@ -1,0 +1,101 @@
+"""Browser test: python3 tests/e2e.py (needs Python Playwright + Chromium).
+Local end-to-end test of the Firebase version with stand-ins for Firebase (mock-firebase.js) and Google's Sheets/Drive APIs.
+Files are served to the browser straight from the repo's public/ folder via Playwright routing (no server process)."""
+import json, mimetypes, os
+HERE = os.path.dirname(os.path.abspath(__file__))
+from playwright.sync_api import sync_playwright
+
+ROOT = os.path.join(HERE, '..', 'public')
+D = os.path.join(HERE, 'docs') + os.sep
+errs, gcalls = [], []
+TEST_CONFIG = "window.HWH_CONFIG = {firebase: {apiKey:'k', authDomain:'x.firebaseapp.com', projectId:'x', appId:'a'}, domain: 'hwh.example', region: 'us-central1'};"
+
+def serve(route):
+    path = route.request.url.split('://test.local/', 1)[1].split('?')[0].split('#')[0] or 'index.html'
+    if path == 'config.js':
+        return route.fulfill(body=TEST_CONFIG, content_type='text/javascript')
+    if path.startswith('lib/firebase/'):
+        return route.fulfill(body='', content_type='text/javascript')  # replaced by mock-firebase.js
+    full = os.path.join(ROOT, path)
+    if not os.path.isfile(full):
+        return route.fulfill(status=404, body='not found')
+    route.fulfill(path=full, content_type=mimetypes.guess_type(full)[0] or 'application/octet-stream')
+
+def google(route):
+    r = route.request
+    gcalls.append((r.method, r.url.split('?')[0], r.headers.get('authorization')))
+    if r.method == 'POST' and r.url.endswith('/v4/spreadsheets'):
+        body = json.loads(r.post_data)
+        return route.fulfill(json={'spreadsheetId': 'SHEET1', 'sheets': [{'properties': {'title': s['properties']['title'], 'sheetId': i}} for i, s in enumerate(body['sheets'])]})
+    if r.method == 'GET' and '/v4/spreadsheets/SHEET1' in r.url:
+        return route.fulfill(json={'sheets': [{'properties': {'title': t}} for t in ['Builds', 'Full Media Plan', 'Sources']]})
+    if 'values:batchUpdate' in r.url:
+        gcalls.append(('ROWS', [len(d['values']) for d in json.loads(r.post_data)['data']], None))
+    route.fulfill(json={})
+
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    ctx = b.new_context(viewport={'width': 1400, 'height': 900}, accept_downloads=True)
+    pg = ctx.new_page()
+    pg.on('console', lambda m: errs.append(m.text) if m.type in ('error', 'warning') else None)
+    pg.on('pageerror', lambda e: errs.append('PAGEERROR ' + str(e)))
+    pg.route('http://test.local/**', serve)
+    pg.route('https://fonts.googleapis.com/**', lambda r: r.fulfill(status=200, body='', content_type='text/css'))
+    pg.route('https://sheets.googleapis.com/**', google)
+    pg.route('https://www.googleapis.com/**', google)
+    pg.add_init_script(path=os.path.join(HERE, 'mock-firebase.js'))
+    pg.goto('http://test.local/index.html'); pg.wait_for_timeout(600)
+    pg.screenshot(path=os.path.join(HERE, 'out-signin.png'))
+    print('sign-in screen:', pg.inner_text('main').replace('\n', ' | '))
+
+    pg.click('#signIn'); pg.wait_for_selector('#newCampaign2')
+    print('signIn hd param:', pg.evaluate('window.__calls[0]'))
+    pg.click('#newCampaign2'); pg.fill('#dlgField input', 'Tree Top Apple Crisps K-12 2027'); pg.click('#dlgOk')
+    pg.wait_for_selector('#uploadBtn2')
+    pg.click('#uploadBtn2')
+    pg.set_input_files('#fileIn', [D + 'Media Plan.xlsx', D + 'ESPN Specs.pdf', D + 'Hulu Specs.docx', D + 'Meta Specs scanned.pdf'])
+    pg.wait_for_function("!document.querySelector('#upRead').disabled", timeout=30000)
+    pg.click('#upRead'); pg.wait_for_selector('#reviewScrim.open', timeout=20000)
+    rd = pg.evaluate("window.__calls.filter(c => c.read)[0].read")
+    print('payload docs:', [(d['name'], len(d['text']), len(d['images'])) for d in rd['docs']])
+    print('image is raw base64:', rd['docs'][3]['images'][0][:4] == '/9j/', '| callable:', pg.evaluate("window.__calls.find(c => c.callable)"))
+    pg.click('#rvSave'); pg.wait_for_selector('.summary', timeout=20000); pg.wait_for_timeout(600)
+
+    pg.locator('input[data-check=hwh_review]').first.check(); pg.wait_for_timeout(300)
+    pg.locator('[data-edit=max_weight]').first.click(); pg.keyboard.press('Control+A'); pg.keyboard.type('120KB'); pg.keyboard.press('Enter'); pg.wait_for_timeout(300)
+    pg.locator('button.exp').first.click(); pg.fill('textarea[data-notes]', 'Use the spring palette'); pg.click('h1'); pg.wait_for_timeout(200)
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+    tip = pg.get_attribute('input[data-check=hwh_review]', 'title')
+    print('tick tooltip:', tip)
+
+    pg.click('#uploadBtn'); pg.wait_for_timeout(200)
+    pg.locator('#existingList li', has_text='Meta Specs').locator('button').click()
+    pg.click('#upRead'); pg.wait_for_selector('#reviewScrim.open', timeout=20000)
+    print('pills:', pg.inner_text('.pills').replace('\n', ' | '))
+    pg.click('#rvSave'); pg.wait_for_selector('#reviewScrim.open', state='detached', timeout=20000); pg.wait_for_timeout(600)
+    st = pg.evaluate("""() => ({checks: [...document.querySelectorAll('input[data-check=hwh_review]')].map(x => x.checked),
+        weight: document.querySelector('[data-edit=max_weight]').textContent})""")
+    print('after re-upload', st)
+    pg.screenshot(path=os.path.join(HERE, 'out-tracker.png'))
+
+    pg.click('#whoBtn')
+    with pg.expect_download() as dl:
+        pg.click('#mXlsx')
+    print('excel download:', dl.value.suggested_filename)
+
+    pg.click('#sheetBtn'); pg.wait_for_selector('#dlgScrim.open', timeout=10000)
+    print('sheet dialog 1:', pg.inner_text('#dlgTitle'))
+    pg.click('#dlgCancel'); pg.wait_for_timeout(300)
+    pg.click('#sheetBtn'); pg.wait_for_selector('#dlgScrim.open', timeout=10000)
+    print('sheet dialog 2:', pg.inner_text('#dlgTitle'))
+    pg.click('#dlgCancel')
+    for c in gcalls: print('  google:', c[0], c[1] if c[0] == 'ROWS' else c[1].replace('https://', ''), '' if c[0] == 'ROWS' else c[2])
+    print('reauth scopes:', [c for c in pg.evaluate('window.__calls') if 'reauth' in c][:1])
+    print('campaign sheet fields:', {k: v for k, v in pg.evaluate("Object.fromEntries([...window.__db].filter(([k]) => k.split('/').length === 2 && k.startsWith('campaigns')))").popitem()[1].items() if k.startswith('sheet')})
+
+    pg.click('#nav button[data-tab=home]'); pg.wait_for_timeout(500)
+    print('home row:', pg.inner_text('tbody tr').replace('\n', ' ').replace('\t', ' '))
+    pg.click('#whoBtn'); pg.click('#mSignOut'); pg.wait_for_timeout(300)
+    print('after sign-out:', pg.inner_text('main')[:60].replace('\n', ' | '))
+    b.close()
+print('ERRORS', errs)

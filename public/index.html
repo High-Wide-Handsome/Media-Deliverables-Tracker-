@@ -19,19 +19,21 @@
     <button data-tab="sources" class="ctab">Documents</button>
   </nav>
   <div class="spacer"></div>
-  <button class="btn pink pill" id="sheetBtn">Download Excel</button>
+  <button class="btn pink pill" id="sheetBtn">Google Sheet ↗</button>
   <div class="who">
     <button id="whoBtn"><span id="who">…</span> ▾</button>
     <div class="menu" id="menu">
-      <button id="mLink">Copy link to this campaign</button>
-      <button id="mRename">Rename campaign</button>
-      <button id="mXlsx">Download Excel (.xlsx)</button>
-      <button id="mArchive">Archive this campaign</button>
+      <button id="mLink" class="cmenu">Copy link to this campaign</button>
+      <button id="mRename" class="cmenu">Rename campaign</button>
+      <button id="mGsheet" class="cmenu">Create / update Google Sheet</button>
+      <button id="mXlsx" class="cmenu">Download Excel (.xlsx)</button>
+      <button id="mArchive" class="cmenu">Archive this campaign</button>
+      <button id="mSignOut">Sign out</button>
     </div>
   </div>
 </header>
 
-<main id="main"><div class="empty"><div class="spin" style="margin:0 auto"></div><p>Loading campaigns…</p></div></main>
+<main id="main"><div class="empty"><div class="spin" style="margin:0 auto"></div><p>Loading…</p></div></main>
 
 <!-- Upload -->
 <div class="scrim" id="uploadScrim">
@@ -88,6 +90,11 @@
 <div class="busy" id="busy"><div class="spin"></div><div id="busyMsg">Working…</div></div>
 <div class="toast" id="toast" role="status"></div>
 
+<script src="lib/firebase/firebase-app-compat.js"></script>
+<script src="lib/firebase/firebase-auth-compat.js"></script>
+<script src="lib/firebase/firebase-firestore-compat.js"></script>
+<script src="lib/firebase/firebase-functions-compat.js"></script>
+<script src="config.js"></script>
 <script src="merge.js"></script>
 <script src="extract.js"></script>
 <script src="reader.js"></script>

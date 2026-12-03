@@ -1,0 +1,52 @@
+// In-browser stand-in for the Firebase compat SDK (auth, firestore, functions) used by the local test.
+(() => {
+  const data = new Map(); const listeners = new Set();
+  window.__db = data; window.__calls = [];
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const meta = { fromCache: false, hasPendingWrites: false };
+  const parent = (p) => p.split('/').slice(0, -1).join('/');
+  const snapDoc = (p) => { const v = data.get(p); return { id: p.split('/').pop(), exists: !!v, data: () => v ? clone(v) : undefined, metadata: meta }; };
+  const snapCol = (p) => { const docs = [...data.keys()].filter(k => parent(k) === p).sort().map(snapDoc); return { docs, size: docs.length, empty: !docs.length, metadata: meta }; };
+  const fire = (l) => l.next(l.type === 'doc' ? snapDoc(l.path) : snapCol(l.path));
+  let pending = false;
+  const notify = () => { if (pending) return; pending = true; setTimeout(() => { pending = false; listeners.forEach(fire); }, 5); };
+  const merge = (a, b) => { for (const k in b) { if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object' && !Array.isArray(a[k])) merge(a[k], b[k]); else a[k] = clone(b[k]); } return a; };
+  const docRef = (p) => ({ id: p.split('/').pop(), path: p,
+    get: async () => snapDoc(p),
+    set: async (v, o) => { data.set(p, o && o.merge && data.has(p) ? merge(data.get(p), v) : clone(v)); notify(); },
+    delete: async () => { data.delete(p); notify(); },
+    onSnapshot: (next) => { const l = { type: 'doc', path: p, next }; listeners.add(l); setTimeout(() => fire(l), 5); return () => listeners.delete(l); } });
+  const colRef = (p) => ({ doc: (id) => docRef(p + '/' + id), get: async () => snapCol(p),
+    onSnapshot: (next) => { const l = { type: 'col', path: p, next }; listeners.add(l); setTimeout(() => fire(l), 5); return () => listeners.delete(l); } });
+  const fs = { settings() {}, doc: docRef, collection: colRef };
+
+  let user = null; const authCbs = [];
+  const setUser = (u) => { user = u; authApi.currentUser = u; authCbs.forEach(cb => cb(u)); };
+  const stef = { uid: 'u_stef', email: 'stef@hwh.example', emailVerified: true, displayName: 'Stefanie Example',
+    reauthenticateWithPopup: async (prov) => { window.__calls.push({ reauth: prov.scopes }); return { credential: { accessToken: 'tok_123' } }; } };
+  const authApi = { currentUser: null,
+    onAuthStateChanged(cb) { authCbs.push(cb); setTimeout(() => cb(user), 10); },
+    signInWithPopup: async (prov) => { window.__calls.push({ signIn: prov.params }); setTimeout(() => setUser(stef), 10); return { user: stef }; },
+    signOut: async () => setUser(null) };
+  function GoogleAuthProvider() { this.scopes = []; this.params = {}; }
+  GoogleAuthProvider.prototype.addScope = function (s) { this.scopes.push(s); };
+  GoogleAuthProvider.prototype.setCustomParameters = function (p) { this.params = p; };
+
+  const u = (o) => Object.assign({ publisher: '', placement: '', ad_unit_size: '', media_type: 'Static', length: '', platform: '', dimensions: '', ratio: '', max_weight: '', file_format: '', build_type: 'image', creative_guidelines: '', cta: 'Unknown', other_info: '', source_files: '', note: '' }, o);
+  const readDocuments = async (payload) => {
+    window.__calls.push({ read: payload });
+    await new Promise(r => setTimeout(r, 300));
+    const all = payload.docs.map(d => d.text).join('\n');
+    const units = [
+      u({ publisher: 'ESPN', placement: 'MREC', ad_unit_size: '300x250', dimensions: '300x250', max_weight: '150KB', file_format: 'JPG, PNG, GIF', cta: 'Yes', creative_guidelines: 'Headline: 40 characters max\nLogo required in top-left', source_files: 'Media Plan.xlsx, ESPN Specs.pdf' }),
+      u({ publisher: 'NYT', placement: 'Box', ad_unit_size: '300x250', dimensions: '300x250', max_weight: '200KB', file_format: 'JPG, PNG', cta: 'No', source_files: 'Media Plan.xlsx', note: 'No NYT spec sheet; weight from plan notes.' }),
+      u({ publisher: 'Hulu', placement: 'Preroll', dimensions: '1920x1080', media_type: 'Video', length: ':15', max_weight: '1GB', file_format: 'MP4', build_type: 'video', source_files: 'Hulu Specs.docx' })
+    ];
+    if (payload.docs.some(d => d.name.includes('Meta'))) units.push(u({ publisher: 'Meta', placement: 'Reels', ad_unit_size: '1080x1920', dimensions: '1080x1920', ratio: '9:16', media_type: 'Video', length: ':30', max_weight: '4GB', file_format: 'MP4', build_type: 'video', cta: 'Yes' }));
+    return { data: { notes: all.includes('Tab: Plan') ? 'NYT has no spec sheet; used plan values.' : '', units } };
+  };
+  window.firebase = {
+    initializeApp() {}, auth: Object.assign(() => authApi, { GoogleAuthProvider }), firestore: () => fs,
+    app: () => ({ functions: (region) => ({ httpsCallable: (name) => { window.__calls.push({ callable: name, region }); return readDocuments; } }) })
+  };
+})();

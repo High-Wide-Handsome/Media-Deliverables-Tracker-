@@ -3,15 +3,14 @@
  * can take from this page: plain text, plus images for screenshots and for
  * PDF pages that have no text layer (scans).
  *
- * The libraries live in lib/ and load only when someone uploads a file.
+ * The libraries live in lib/ and load only when someone uploads a file (or exports Excel).
  */
 var Extract = (function () {
   var MAX_TEXT = 120000;      // characters kept per document
   var MAX_SCAN_PAGES = 12;    // scanned PDF pages sent as images, per document
   var IMG_EDGE = 1568;        // longest side of an image sent to Claude
   var loaded = {};
-  // SheetJS comes from cdnjs: its minified file holds raw control characters the host won't serve.
-  var XLSX_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+  var XLSX_SRC = 'lib/xlsx.full.min.js';
 
   function load(src) {
     if (!loaded[src]) {
