@@ -38,7 +38,7 @@
     await new Promise(r => setTimeout(r, 300));
     const all = payload.docs.map(d => d.text).join('\n');
     const units = [
-      u({ publisher: 'ESPN', placement: 'MREC', ad_unit_size: '300x250', dimensions: '300x250', max_weight: '150KB', file_format: 'JPG, PNG, GIF', cta: 'Yes', creative_guidelines: 'Headline: 40 characters max\nLogo required in top-left', source_files: 'Media Plan.xlsx, ESPN Specs.pdf' }),
+      u({ publisher: 'ESPN', placement: 'MREC', ad_unit_size: '300x250', dimensions: '300x250', max_weight: '150KB', file_format: 'JPG, PNG, GIF', cta: 'Yes', creative_guidelines: 'Headline: 40 characters max\nBody copy: 90 characters max\nLogo required in top-left\nKeep text out of the bottom 20%\nNo more than 3 animation loops', source_files: 'Media Plan.xlsx, ESPN Specs.pdf' }),
       u({ publisher: 'NYT', placement: 'Box', ad_unit_size: '300x250', dimensions: '300x250', max_weight: '200KB', file_format: 'JPG, PNG', cta: 'No', source_files: 'Media Plan.xlsx', note: 'No NYT spec sheet; weight from plan notes.' }),
       u({ publisher: 'Hulu', placement: 'Preroll', dimensions: '1920x1080', media_type: 'Video', length: ':15', max_weight: '1GB', file_format: 'MOV, MP4', build_type: 'video', source_files: 'Hulu Specs.docx' })
     ];

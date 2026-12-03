@@ -305,7 +305,6 @@
         <td><div style="display:flex;gap:4px"><button class="exp" data-open="${esc(b.key)}" aria-label="Details">${isOpen ? '▾' : '▸'}</button><div>
           <div class="u-size">${esc(b.ad_unit_size || b.dimensions || (b.ratio ? b.ratio + ' ratio' : 'Unsized'))}</div>
           <div class="u-sub">${esc(pubLine || '—')}</div>
-          <div class="u-meta">${Number(b.unit_count) ? `${b.unit_count} placement${b.unit_count == 1 ? '' : 's'} on plan` : 'Not on current plan'}</div>
           ${b.flags ? `<span class="flag" data-open="${esc(b.key)}" title="Something here needs checking">Click for detail</span>` : ''}
         </div></div></td>
         <td class="val">${esc(b.media_type)}</td>
@@ -314,7 +313,7 @@
         <td class="val">${cell('ratio')}</td>
         <td class="val">${cell('max_weight')}</td>
         <td>${deliverCell(b, cell)}</td>
-        <td>${cell('creative_guidelines', '', b.creative_guidelines ? `<div class="gl">${esc(b.creative_guidelines)}</div>` : dash)}</td>
+        <td>${cell('creative_guidelines', '', b.creative_guidelines ? `<div class="gl full">${esc(b.creative_guidelines)}</div>` : dash)}</td>
         <td class="c">${cell('cta', b.cta === 'Yes' ? 'cta-yes' : '', esc(b.cta) || '<span class="muted">?</span>')}</td>
         ${TRACK.map(t => {
           const by = b[t[0] + '_by'];
@@ -358,8 +357,9 @@
     if (ed.size) {
       h += `<p class="muted" style="font-size:13px">Edited on the tracker: ${esc([...ed].join(', '))}. These values stay even when a new plan is uploaded. ${ro() ? '' : `<button class="btn sm" data-reset="${esc(b.key)}">Reset to plan values</button>`}</p>`;
     }
+    if (!Number(b.unit_count)) h += `<p class="muted" style="font-size:13px">Not on the current plan.</p>`;
     if (units.length) {
-      h += `<h4>Placements in this build ${merged ? '<span class="muted" style="text-transform:none;letter-spacing:0">— choose “Separate build” to make a placement its own version</span>' : ''}</h4>
+      h += `<h4>${units.length} placement${units.length === 1 ? '' : 's'} on plan in this build ${merged ? '<span class="muted" style="text-transform:none;letter-spacing:0">— choose “Separate build” to make a placement its own version</span>' : ''}</h4>
         <div style="overflow-x:auto"><table class="sub"><thead><tr><th>Publisher</th><th>Placement</th><th>Platform</th><th>Weight</th><th>Format</th><th>CTA</th><th>Source</th><th>Build</th></tr></thead><tbody>`;
       units.forEach(u => {
         h += `<tr><td>${esc(u.publisher)}</td><td>${esc(u.placement)}</td><td>${esc(u.platform)}</td><td class="val">${esc(u.max_weight)}</td>
