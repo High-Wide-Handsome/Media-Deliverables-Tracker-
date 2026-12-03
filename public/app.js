@@ -377,7 +377,8 @@
     if (!d.sources.length) { $('#main').innerHTML = h + `<div class="tablewrap"><div class="empty">No documents yet.</div></div>`; return; }
     h += `<div class="tablewrap"><table><thead><tr><th>Document</th><th>Kind</th><th>Status</th><th>Added by</th><th>Added</th><th>Note</th></tr></thead><tbody>`;
     d.sources.slice().reverse().forEach(s => {
-      const nm = esc(s.name);
+      const nm = /^https:\/\/docs\.google\.com\//.test(s.link || '')
+        ? `<a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name);
       h += `<tr class="row"><td>${nm}</td><td><span class="kind">${esc(s.kind)}</span></td>
         <td>${s.status === 'Active' ? 'In use' : '<span class="muted">Replaced</span>'}</td><td>${esc(name(s.added_by))}</td><td class="val">${esc(fmt(s.added_at))}</td>
         <td class="muted" style="font-size:12.5px">${esc(s.note)}</td></tr>`;
@@ -635,18 +636,6 @@
     } catch (e) { fail(e); }
   }
 
-  /** Calls a Google API with the export token; throws {status, message} on failure. */
-  async function gapi(token, method, url, body) {
-    const res = await fetch(url, {
-      method: method,
-      headers: Object.assign({ Authorization: 'Bearer ' + token }, body ? { 'Content-Type': 'application/json' } : {}),
-      body: body ? JSON.stringify(body) : undefined
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw { status: res.status, message: (data.error && data.error.message) || res.statusText };
-    return data;
-  }
-
   /**
    * Creates the campaign's Google Sheet in the exporter's Drive (shared with HWH),
    * or rewrites it when this person made it before. Same tabs as the Excel file.
@@ -656,7 +645,7 @@
     const d = S.data;
     if (!d) return;
     let token;
-    try { token = await Store.googleToken(); } catch (e) { if (!e.cancelled) fail(e); return; }
+    try { token = await Store.googleToken('export'); } catch (e) { if (!e.cancelled) fail(e); return; }
     busy(true, 'Updating the Google Sheet…');
     const tabs = exportTabs(d);
     const cellText = (v) => (typeof v === 'number' ? v : String(v == null ? '' : v).slice(0, 49000));
@@ -665,13 +654,13 @@
       let id = d.campaign.sheet_id || '';
       let meta = null;
       if (id) {
-        try { meta = await gapi(token, 'GET', API + '/' + encodeURIComponent(id) + '?fields=sheets.properties'); } catch (e) { meta = null; }
+        try { meta = await GSheet.api(token, 'GET', API + '/' + encodeURIComponent(id) + '?fields=sheets.properties'); } catch (e) { meta = null; }
         const titles = meta ? meta.sheets.map(s => s.properties.title) : [];
         if (!meta || tabs.some(t => titles.indexOf(t.title) < 0)) { id = ''; meta = null; }
       }
       let created = false;
       if (!id) {
-        const made = await gapi(token, 'POST', API, {
+        const made = await GSheet.api(token, 'POST', API, {
           properties: { title: fileTitle(d) },
           sheets: tabs.map(t => ({ properties: { title: t.title, gridProperties: { frozenRowCount: 1 } } }))
         });
@@ -679,15 +668,15 @@
         meta = { sheets: made.sheets };
         created = true;
       } else {
-        await gapi(token, 'POST', API + '/' + id + '/values:batchClear', { ranges: tabs.map(t => "'" + t.title + "'") });
+        await GSheet.api(token, 'POST', API + '/' + id + '/values:batchClear', { ranges: tabs.map(t => "'" + t.title + "'") });
       }
-      await gapi(token, 'POST', API + '/' + id + '/values:batchUpdate', {
+      await GSheet.api(token, 'POST', API + '/' + id + '/values:batchUpdate', {
         valueInputOption: 'RAW',
         data: tabs.map(t => ({ range: "'" + t.title + "'!A1", values: [t.head].concat(t.rows.map(r => r.map(cellText))) }))
       });
       if (created) {
         const sheetIdOf = (title) => meta.sheets.find(s => s.properties.title === title).properties.sheetId;
-        await gapi(token, 'POST', API + '/' + id + ':batchUpdate', {
+        await GSheet.api(token, 'POST', API + '/' + id + ':batchUpdate', {
           requests: tabs.flatMap(t => [
             { repeatCell: { range: { sheetId: sheetIdOf(t.title), startRowIndex: 0, endRowIndex: 1 },
               cell: { userEnteredFormat: { textFormat: { bold: true }, backgroundColor: { red: 0.933, green: 0.925, blue: 0.906 } } },
@@ -697,7 +686,7 @@
           ])
         }).catch(() => {});
         // Let anyone at HWH with the link edit it, as the Apps Script version did. Workspace policy may refuse; that's fine.
-        await gapi(token, 'POST', 'https://www.googleapis.com/drive/v3/files/' + id + '/permissions?sendNotificationEmail=false&supportsAllDrives=true',
+        await GSheet.api(token, 'POST', 'https://www.googleapis.com/drive/v3/files/' + id + '/permissions?sendNotificationEmail=false&supportsAllDrives=true',
           { type: 'domain', domain: Store.domain(), role: 'writer', allowFileDiscovery: false }).catch(() => {});
       }
       const url = 'https://docs.google.com/spreadsheets/d/' + id + '/edit';
@@ -709,7 +698,7 @@
       if (open) window.open(url, '_blank', 'noopener');
     } catch (e) {
       busy(false);
-      if (e && e.status === 401) { Store.dropGoogleToken(); toast('Google\'s permission expired. Click Google Sheet again.', true); return; }
+      if (e && e.status === 401) { Store.dropGoogleToken('export'); toast('Google\'s permission expired. Click Google Sheet again.', true); return; }
       if (e && e.status === 403 && /has not been used|disabled/i.test(e.message || '')) {
         toast('The Google Sheets API isn\'t turned on for this tracker\'s Google Cloud project. Ask whoever set it up (see the README).', true); return;
       }
@@ -860,7 +849,8 @@
     $('#uploadScrim').classList.add('open');
   }
   function renderUpload() {
-    $('#pendingList').innerHTML = S.pending.map((p, i) => `<li><span class="kind">${esc(p.kind || '…')}</span>
+    const kindLabel = (k) => k === 'gsheet' ? 'Google Sheet' : (k || '…');
+    $('#pendingList').innerHTML = S.pending.map((p, i) => `<li><span class="kind">${esc(kindLabel(p.kind))}</span>
       <span class="nm" title="${esc(p.name)}">${esc(p.name)}${p.note ? `<br><span class="warn" style="font-size:12px">${esc(p.note)}</span>` : ''}</span>
       <span class="muted" style="font-size:12px">${p.state === 'reading' ? esc(p.step || 'Reading…') : p.state === 'error' ? '<span class="warn">Couldn\'t read</span>' : 'Ready'}</span>
       <button class="x" data-unpend="${i}" title="Remove" aria-label="Remove ${esc(p.name)}">✕</button></li>`).join('');
@@ -868,7 +858,7 @@
     $('#existingWrap').style.display = existing.length ? '' : 'none';
     $('#existingList').innerHTML = existing.map(s => {
       const rm = S.removeIds.has(s.id);
-      return `<li class="${rm ? 'removed' : ''}"><span class="kind">${esc(s.kind)}</span><span class="nm">${esc(s.name)}</span>
+      return `<li class="${rm ? 'removed' : ''}"><span class="kind">${esc(kindLabel(s.kind))}</span><span class="nm">${esc(s.name)}${s.kind === 'gsheet' ? ' <span class="muted" style="font-size:12px">· read fresh</span>' : ''}</span>
         <button class="btn sm" data-toggle-src="${esc(s.id)}">${rm ? 'Keep' : 'Remove'}</button></li>`;
     }).join('');
     const reading = S.pending.some(p => p.state === 'reading');
@@ -896,6 +886,31 @@
   ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
   drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
 
+  async function addSheet() {
+    const box = $('#gsUrl');
+    const id = GSheet.idFrom(box.value);
+    if (!id) { toast('That doesn\'t look like a Google Sheets link. Copy it from the browser\'s address bar while the sheet is open.', true); return; }
+    if (S.data.sources.some(s => s.status === 'Active' && s.ref === id && !S.removeIds.has(s.id)) || S.pending.some(p => p.ref === id)) {
+      toast('That sheet is already on this campaign.', true); return;
+    }
+    let token;
+    try { token = await Store.googleToken('import'); } catch (e) { if (!e.cancelled) fail(e); return; }
+    const item = { name: 'Google Sheet', kind: 'gsheet', ref: id, state: 'reading', step: 'Reading the sheet…', images: [] };
+    S.pending.push(item);
+    box.value = '';
+    renderUpload();
+    try {
+      Object.assign(item, await GSheet.read(token, id), { state: 'ready' });
+    } catch (e) {
+      if (e.expired) Store.dropGoogleToken('import');
+      S.pending.splice(S.pending.indexOf(item), 1);
+      toast(e.message || String(e), true);
+    }
+    renderUpload();
+  }
+  $('#gsAdd').addEventListener('click', addSheet);
+  $('#gsUrl').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addSheet(); } });
+
   $('#uploadScrim').addEventListener('click', e => {
     const un = e.target.closest('[data-unpend]');
     if (un) { S.pending.splice(Number(un.dataset.unpend), 1); renderUpload(); }
@@ -912,11 +927,30 @@
     const kept = S.data.sources.filter(s => s.status === 'Active' && !S.removeIds.has(s.id));
     const fresh = S.pending.filter(p => p.state === 'ready');
     const n = kept.length + fresh.length;
+    // Linked Google Sheets are re-read for their latest version. Ask Google first, while this is still the click.
+    const linked = kept.filter(s => s.kind === 'gsheet' && s.ref);
+    let sheetToken = null;
+    const sheetWarnings = [];
+    if (linked.length) {
+      try { sheetToken = await Store.googleToken('import'); }
+      catch (e) { if (e.cancelled) return; sheetWarnings.push('Couldn\'t reach Google, so linked sheets were read as last saved. ' + e.message); }
+    }
     S.ctl = new AbortController();
     busy(true, `Claude is reading ${n} document${n === 1 ? '' : 's'}…<br><span class="muted" style="font-size:13px">This usually takes one to three minutes. Keep this tab open.</span><br><button class="btn sm" id="busyStop" style="margin-top:10px">Stop</button>`);
     try {
       const docs = [];
+      const refreshed = [];
       for (const s of kept) {
+        if (s.kind === 'gsheet' && s.ref && sheetToken) {
+          try {
+            const g = await GSheet.read(sheetToken, s.ref);
+            docs.push({ name: g.name, text: g.text, images: [] });
+            refreshed.push({ id: s.id, name: g.name, text: g.text, note: g.note });
+            continue;
+          } catch (e) {
+            sheetWarnings.push(s.name + ': couldn\'t refresh (' + e.message + ') Used the version read ' + fmt(s.refreshed_at || s.added_at) + '.');
+          }
+        }
         docs.push({ name: s.name, text: s.text || '', images: s.image_ids && s.image_ids.length ? await Store.loadImages(S.cid, s.image_ids) : [] });
       }
       fresh.forEach(p => docs.push({ name: p.name, text: p.text || '', images: p.images || [] }));
@@ -930,7 +964,7 @@
         return o;
       }), S.data.units);
       busy(false);
-      S.review = { units: units, notes: r.notes, warnings: r.warnings, docNames: docs.map(x => x.name), removeIds: [...S.removeIds], fresh: fresh };
+      S.review = { units: units, notes: r.notes, warnings: sheetWarnings.concat(r.warnings), docNames: docs.map(x => x.name), removeIds: [...S.removeIds], fresh: fresh, refreshed: refreshed };
       $('#uploadScrim').classList.remove('open');
       renderReview();
       $('#reviewScrim').classList.add('open');
@@ -1035,8 +1069,9 @@
     try {
       for (const p of r.fresh) {
         busy(true, 'Saving ' + esc(p.name) + '…');
-        await Store.addSource(S.cid, { name: p.name, kind: p.kind, text: p.text, images: p.images, note: p.note, status: 'Active' });
+        await Store.addSource(S.cid, { name: p.name, kind: p.kind, text: p.text, images: p.images, note: p.note, ref: p.ref, link: p.link, status: 'Active' });
       }
+      for (const g of (r.refreshed || [])) await Store.setSourceText(S.cid, g.id, g);
       for (const id of r.removeIds) await Store.setSourceStatus(S.cid, id, 'Removed');
       busy(true, 'Saving the plan…');
       const saved = await savePlanUnits(r.units, true);

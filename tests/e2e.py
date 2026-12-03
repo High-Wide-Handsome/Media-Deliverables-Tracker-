@@ -21,9 +21,16 @@ def serve(route):
         return route.fulfill(status=404, body='not found')
     route.fulfill(path=full, content_type=mimetypes.guess_type(full)[0] or 'application/octet-stream')
 
+SHEET_READS = []
 def google(route):
     r = route.request
     gcalls.append((r.method, r.url.split('?')[0], r.headers.get('authorization')))
+    if '/v4/spreadsheets/PLANSHEET_1234567890abcdef' in r.url:
+        if 'values:batchGet' in r.url:
+            SHEET_READS.append(r.url)
+            cost = '12000' if len(SHEET_READS) == 1 else '15000'
+            return route.fulfill(json={'valueRanges': [{'values': [['Publisher', 'Placement', 'Size', 'Cost'], ['ESPN', 'MREC', '300x250', cost], ['Pinterest', 'Pin', '1000x1500']]}]})
+        return route.fulfill(json={'properties': {'title': 'Q1 Plan (Google Sheet)'}, 'sheets': [{'properties': {'title': 'Plan', 'hidden': False}}, {'properties': {'title': 'Old', 'hidden': True}}]})
     if r.method == 'POST' and r.url.endswith('/v4/spreadsheets'):
         body = json.loads(r.post_data)
         return route.fulfill(json={'spreadsheetId': 'SHEET1', 'sheets': [{'properties': {'title': s['properties']['title'], 'sheetId': i}} for i, s in enumerate(body['sheets'])]})
@@ -53,12 +60,20 @@ with sync_playwright() as p:
     pg.click('#newCampaign2'); pg.fill('#dlgField input', 'Tree Top Apple Crisps K-12 2027'); pg.click('#dlgOk')
     pg.wait_for_selector('#uploadBtn2')
     pg.click('#uploadBtn2')
+    pg.fill('#gsUrl', 'not a link'); pg.click('#gsAdd'); pg.wait_for_timeout(200)
+    print('bad link toast:', pg.inner_text('#toast'))
+    pg.fill('#gsUrl', 'https://docs.google.com/spreadsheets/d/PLANSHEET_1234567890abcdef/edit#gid=0'); pg.click('#gsAdd')
+    pg.wait_for_selector('#pendingList li:has-text("Q1 Plan (Google Sheet)")', timeout=10000)
+    pg.fill('#gsUrl', 'https://docs.google.com/spreadsheets/d/PLANSHEET_1234567890abcdef/edit'); pg.click('#gsAdd'); pg.wait_for_timeout(200)
+    print('duplicate toast:', pg.inner_text('#toast'))
     pg.set_input_files('#fileIn', [D + 'Media Plan.xlsx', D + 'ESPN Specs.pdf', D + 'Hulu Specs.docx', D + 'Meta Specs scanned.pdf'])
     pg.wait_for_function("!document.querySelector('#upRead').disabled", timeout=30000)
     pg.click('#upRead'); pg.wait_for_selector('#reviewScrim.open', timeout=20000)
     rd = pg.evaluate("window.__calls.filter(c => c.read)[0].read")
     print('payload docs:', [(d['name'], len(d['text']), len(d['images'])) for d in rd['docs']])
-    print('image is raw base64:', rd['docs'][3]['images'][0][:4] == '/9j/', '| callable:', pg.evaluate("window.__calls.find(c => c.callable)"))
+    sheet_doc = [d for d in rd['docs'] if 'Google Sheet' in d['name']][0]
+    print('sheet text:', repr(sheet_doc['text']))
+    print('image is raw base64:', [d for d in rd['docs'] if 'scanned' in d['name']][0]['images'][0][:4] == '/9j/', '| callable:', pg.evaluate("window.__calls.find(c => c.callable)"))
     pg.click('#rvSave'); pg.wait_for_selector('.summary', timeout=20000); pg.wait_for_timeout(600)
 
     pg.locator('input[data-check=hwh_review]').first.check(); pg.wait_for_timeout(300)
@@ -72,6 +87,8 @@ with sync_playwright() as p:
     pg.locator('#existingList li', has_text='Meta Specs').locator('button').click()
     pg.click('#upRead'); pg.wait_for_selector('#reviewScrim.open', timeout=20000)
     print('pills:', pg.inner_text('.pills').replace('\n', ' | '))
+    rd2 = pg.evaluate("window.__calls.filter(c => c.read)[1].read")
+    print('re-read used fresh sheet:', '15000' in [d for d in rd2['docs'] if 'Google Sheet' in d['name']][0]['text'], '| sheet reads:', len(SHEET_READS))
     pg.click('#rvSave'); pg.wait_for_selector('#reviewScrim.open', state='detached', timeout=20000); pg.wait_for_timeout(600)
     st = pg.evaluate("""() => ({checks: [...document.querySelectorAll('input[data-check=hwh_review]')].map(x => x.checked),
         weight: document.querySelector('[data-edit=max_weight]').textContent})""")
@@ -90,7 +107,11 @@ with sync_playwright() as p:
     print('sheet dialog 2:', pg.inner_text('#dlgTitle'))
     pg.click('#dlgCancel')
     for c in gcalls: print('  google:', c[0], c[1] if c[0] == 'ROWS' else c[1].replace('https://', ''), '' if c[0] == 'ROWS' else c[2])
-    print('reauth scopes:', [c for c in pg.evaluate('window.__calls') if 'reauth' in c][:1])
+    print('reauth scopes:', [c['reauth'] for c in pg.evaluate('window.__calls') if 'reauth' in c])
+    src = [v for k, v in pg.evaluate("Object.fromEntries([...window.__db])").items() if '/sources/' in k and v.get('kind') == 'gsheet'][0]
+    print('saved sheet source:', {k: src.get(k) for k in ('name', 'ref', 'link')}, '| stored text updated:', '15000' in src['text'])
+    pg.click('#nav button[data-tab=sources]'); pg.wait_for_timeout(300)
+    print('documents tab link:', pg.get_attribute('main a[href*="docs.google.com"]', 'href'))
     print('campaign sheet fields:', {k: v for k, v in pg.evaluate("Object.fromEntries([...window.__db].filter(([k]) => k.split('/').length === 2 && k.startsWith('campaigns')))").popitem()[1].items() if k.startswith('sheet')})
 
     pg.click('#nav button[data-tab=home]'); pg.wait_for_timeout(500)

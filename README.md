@@ -8,7 +8,7 @@ It's a website anyone at HWH can use: they sign in with their HWH Google account
 
 1. **Sign in** with your HWH Google account. Other accounts are turned away.
 2. **New campaign.** On the Campaigns screen, choose **+ New campaign** and name it.
-3. **Upload.** Add the media plan and spec sheets: PDF, Excel, CSV, Word (.docx) or screenshots. For a Google Sheet, use *File → Download → Microsoft Excel* and upload that file.
+3. **Upload.** Add the media plan and spec sheets: PDF, Excel, CSV, Word (.docx) or screenshots. **For a Google Sheet, paste its link** and choose **Add sheet**. The tracker reads every visible tab and keeps the link, so each new read picks up the sheet's latest version, with no re-uploading when the plan changes. The first time, Google asks you to let the tracker *view* your spreadsheets (read-only). You need at least view access to the sheet.
 4. **Read.** Choose **Read documents**. Reading usually takes one to three minutes.
 5. **Review.** Check the proposed builds before anything is saved. Merged groups show which placements were combined and which weight limit won. Set a placement to **Separate build** if it needs its own version, or fix a dimension, length or weight in place.
 6. **Save**, then track. Tick the four checkboxes as work moves along; hover a ticked box to see who ticked it and when. Click ratio, weight, format, guidelines or CTA on the Tracker to correct them. A pink dot marks edited values.
@@ -18,7 +18,7 @@ It's a website anyone at HWH can use: they sign in with their HWH Google account
 
 ## How it works
 
-- **Reading.** The browser pulls the text out of each document: PDFs page by page, spreadsheets tab by tab (hidden tabs are skipped) and Word files with their tables intact. Scanned PDF pages and screenshots become images. A small server function then sends all of it to Claude with the instructions in `functions/instructions.js`. Every upload re-reads *all* the campaign's current documents together, which is how a spec PDF gets matched to the plan rows it describes. Remove an old document when a new one replaces it.
+- **Reading.** The browser pulls the text out of each document: PDFs page by page, spreadsheets and linked Google Sheets tab by tab (hidden tabs are skipped) and Word files with their tables intact. Linked Google Sheets are fetched fresh on every read; if Google can't be reached, the last saved copy is used and the review screen says so. Scanned PDF pages and screenshots become images. A small server function then sends all of it to Claude with the instructions in `functions/instructions.js`. Every upload re-reads *all* the campaign's current documents together, which is how a spec PDF gets matched to the plan rows it describes. Remove an old document when a new one replaces it.
 - **Merge rule.** Placements become one build when dimensions, media type, video length and file type (image / HTML5 / video) all match. The smallest weight limit wins, guidelines are combined, and CTA is Yes if any placement needs one. Copy limits never split a build. The rule lives in `public/merge.js`.
 - **Progress survives new plans.** A build is identified by its merge key, so re-uploading a revised plan keeps every checkbox, note and tracker edit for builds that still exist. Builds that drop off the plan stay under **No longer on the plan** if anyone ticked a box or wrote a note. Otherwise they're removed.
 - **Live for everyone.** Campaigns, checkboxes and notes are saved in Firebase. When one person ticks a box, everyone else sees it straight away.
@@ -39,7 +39,7 @@ Do this signed in with an HWH Google Workspace account that should own the app, 
 
 ### B. Same project in Google Cloud — <https://console.cloud.google.com>
 
-6. **APIs & Services → Library.** Enable **Google Sheets API** and **Google Drive API**. These are for the Google Sheet export.
+6. **APIs & Services → Library.** Enable **Google Sheets API** and **Google Drive API**. These are for reading linked Google Sheets and for the Google Sheet export.
 7. **APIs & Services → OAuth consent screen.** Choose user type **Internal**, so only HWH accounts can sign in, and name the app `HWH Media Tracker`.
 8. **Security → Secret Manager → Create secret.** Name it exactly `ANTHROPIC_API_KEY` and paste the Claude API key as its value.
 9. **IAM & Admin → Service Accounts → Create service account**, e.g. `github-deploy`. Give it these roles:
@@ -88,6 +88,7 @@ After setup, every change merged into `main` deploys automatically. You can foll
 | `public/app.js` | Screens, sign-in, exports and everything the team clicks |
 | `public/store.js` | Firebase: Google sign-in and the shared campaign data |
 | `public/reader.js` | Sends documents to the server function |
+| `public/gsheet.js` | Reads a linked Google Sheet; shared helper for Google's APIs |
 | `public/extract.js` | Turns PDF, Excel, Word and images into text/images in the browser |
 | `public/merge.js` | The merge rule that groups ad units into builds |
 | `public/config.js` | Site settings, filled in automatically at deploy |

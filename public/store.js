@@ -6,7 +6,7 @@
  *   campaigns/{cid}                 name, status, progress counts, current plan version
  *   campaigns/{cid}/plan/{v}-{i}    the extracted ad units, in chunks (a document holds 1 MB)
  *   campaigns/{cid}/builds/{key}    team progress per build: checkboxes, notes, edits, removed
- *   campaigns/{cid}/sources/{sid}   documents read: name, extracted text, who added it
+ *   campaigns/{cid}/sources/{sid}   documents read: name, extracted text, who added it (+ link for Google Sheets)
  *   campaigns/{cid}/images/{iid}    screenshots and scanned pages, as JPEG data URLs
  *   campaigns/{cid}/history/{t}-{i} earlier plan versions, saved on each new upload
  *
@@ -73,31 +73,41 @@ var Store = (function () {
       throw new Error('Sign-in didn\'t work: ' + ((e && e.message) || 'unknown error'));
     });
   }
-  function signOut() { gTok = null; return auth.signOut(); }
+  function signOut() { tokens = {}; return auth.signOut(); }
 
   /**
-   * A Google access token that can create and update Sheets the tracker makes
-   * (drive.file scope: only files this app created, never the rest of Drive).
-   * Asked for the first time someone exports, not at sign-in. Call from a click.
+   * A Google access token for one purpose, asked for the first time it's needed (not at sign-in).
+   * Call from a click, before any other await, so the browser allows Google's window.
+   *   'export': create and update Sheets the tracker makes (drive.file: only files this app
+   *             created, never the rest of Drive)
+   *   'import': read Google Sheets the person can already open (read-only)
    */
-  var gTok = null, gExp = 0;
-  function googleToken() {
-    if (gTok && Date.now() < gExp) return Promise.resolve(gTok);
+  var SCOPES = {
+    export: 'https://www.googleapis.com/auth/drive.file',
+    import: 'https://www.googleapis.com/auth/spreadsheets.readonly'
+  };
+  var tokens = {};
+  function googleToken(purpose) {
+    purpose = purpose || 'export';
+    var t = tokens[purpose];
+    if (t && Date.now() < t.exp) return Promise.resolve(t.token);
     var provider = new firebase.auth.GoogleAuthProvider();
-    provider.addScope('https://www.googleapis.com/auth/drive.file');
+    provider.addScope(SCOPES[purpose]);
     provider.setCustomParameters({ hd: domain(), login_hint: auth.currentUser.email });
+    var what = purpose === 'import' ? 'read the Google Sheet' : 'create the sheet';
     return auth.currentUser.reauthenticateWithPopup(provider).then(function (r) {
-      gTok = r && r.credential && r.credential.accessToken;
-      if (!gTok) throw new Error('Google didn\'t grant access to create the sheet. Try again.');
-      gExp = Date.now() + 50 * 60 * 1000;
-      return gTok;
+      var tok = r && r.credential && r.credential.accessToken;
+      if (!tok) throw new Error('Google didn\'t grant access to ' + what + '. Try again.');
+      tokens[purpose] = { token: tok, exp: Date.now() + 50 * 60 * 1000 };
+      return tok;
     }, function (e) {
       if (e && (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request')) throw Object.assign(new Error('cancelled'), { cancelled: true });
       if (e && e.code === 'auth/popup-blocked') throw new Error('Your browser blocked the Google window. Allow pop-ups for this site and try again.');
-      throw new Error('Couldn\'t get Google\'s permission to create the sheet: ' + ((e && e.message) || 'unknown error'));
+      throw new Error('Couldn\'t get Google\'s permission to ' + what + ': ' + ((e && e.message) || 'unknown error'));
     });
   }
-  function dropGoogleToken() { gTok = null; }
+  function hasGoogleToken(purpose) { var t = tokens[purpose]; return !!(t && Date.now() < t.exp); }
+  function dropGoogleToken(purpose) { if (purpose) delete tokens[purpose]; else tokens = {}; }
 
   function now() { return Date.now(); }
   function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
@@ -261,13 +271,19 @@ var Store = (function () {
     }
     await setDoc('campaigns/' + cid + '/sources/' + sid, {
       name: src.name, kind: src.kind, status: src.status || 'Active', note: src.note || '',
-      text: src.text || '', image_ids: imageIds, added_by: me || '', added_at: now()
+      text: src.text || '', image_ids: imageIds, ref: src.ref || '', link: src.link || '',
+      added_by: me || '', added_at: now()
     });
     return sid;
   }
 
   function setSourceStatus(cid, sid, status) {
     return patchDoc('campaigns/' + cid + '/sources/' + sid, { status: status });
+  }
+
+  /** After re-reading a linked Google Sheet, keep its latest text. */
+  function setSourceText(cid, sid, fields) {
+    return patchDoc('campaigns/' + cid + '/sources/' + sid, { text: fields.text || '', note: fields.note || '', name: fields.name, refreshed_at: now() });
   }
 
   async function loadImages(cid, ids) {
@@ -291,12 +307,12 @@ var Store = (function () {
 
   return {
     init: init, onAuth: onAuth, signIn: signIn, signOut: signOut, domain: domain,
-    googleToken: googleToken, dropGoogleToken: dropGoogleToken,
+    googleToken: googleToken, hasGoogleToken: hasGoogleToken, dropGoogleToken: dropGoogleToken,
     keyFor: keyFor, me: function () { return me; }, myName: function () { return meName; },
     watchCampaigns: watchCampaigns, watchCampaign: watchCampaign,
     createCampaign: createCampaign, updateCampaign: updateCampaign,
     savePlan: savePlan, patchBuild: patchBuild, deleteBuild: deleteBuild,
-    addSource: addSource, setSourceStatus: setSourceStatus, loadImages: loadImages,
+    addSource: addSource, setSourceStatus: setSourceStatus, setSourceText: setSourceText, loadImages: loadImages,
     nameOf: nameOf, region: function () { return (cfg && cfg.region) || 'us-central1'; }
   };
 })();

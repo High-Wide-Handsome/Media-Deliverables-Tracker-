@@ -45,7 +45,11 @@
       <strong>Drop files here</strong> or click to choose<br>
       <span style="font-size:12px">PDF · Excel · CSV · Word (.docx) · screenshots</span>
     </label>
-    <p class="muted" style="font-size:12px;margin:8px 0 0">Google Sheet? Use File → Download → Microsoft Excel, then upload the file here.</p>
+    <div class="row-inline">
+      <input id="gsUrl" placeholder="…or paste a Google Sheet link" aria-label="Google Sheet link">
+      <button class="btn" id="gsAdd">Add sheet</button>
+    </div>
+    <p class="muted" style="font-size:12px;margin:6px 0 0">A linked Google Sheet is read fresh every time, so plan changes come through without re-uploading.</p>
     <ul class="doclist" id="pendingList"></ul>
 
     <div id="existingWrap">
@@ -97,6 +101,7 @@
 <script src="config.js"></script>
 <script src="merge.js"></script>
 <script src="extract.js"></script>
+<script src="gsheet.js"></script>
 <script src="reader.js"></script>
 <script src="store.js"></script>
 <script src="app.js"></script>
