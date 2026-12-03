@@ -42,6 +42,8 @@
       u({ publisher: 'NYT', placement: 'Box', ad_unit_size: '300x250', dimensions: '300x250', max_weight: '200KB', file_format: 'JPG, PNG', cta: 'No', source_files: 'Media Plan.xlsx', note: 'No NYT spec sheet; weight from plan notes.' }),
       u({ publisher: 'Hulu', placement: 'Preroll', dimensions: '1920x1080', media_type: 'Video', length: ':15', max_weight: '1GB', file_format: 'MOV, MP4', build_type: 'video', source_files: 'Hulu Specs.docx' })
     ];
+    units.push(u({ publisher: 'Pinterest', placement: 'Rich pin', ad_unit_size: '300x600', dimensions: '300x600', media_type: 'HTML', file_format: 'HTML5', build_type: 'html5', max_weight: '200KB' }));
+    units.push(u({ publisher: 'NYT', placement: 'Leaderboard', ad_unit_size: '728x90', dimensions: '728x90', file_format: 'JPG', max_weight: '150KB' }));
     if (payload.docs.some(d => d.name.includes('Meta'))) units.push(u({ publisher: 'Meta', placement: 'Reels', ad_unit_size: '1080x1920', dimensions: '1080x1920', ratio: '9:16', media_type: 'Video', length: ':30', max_weight: '4GB', file_format: 'MOV', build_type: 'video', cta: 'Yes' }));
     return { data: { notes: all.includes('Tab: Plan') ? 'NYT has no spec sheet; used plan values.' : '', units } };
   };

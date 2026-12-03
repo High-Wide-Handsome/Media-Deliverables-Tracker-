@@ -146,7 +146,19 @@
       teamFields(row, st);
       builds.push(row);
     });
-    return { campaign: c, units: units, builds: builds, sources: raw.sources };
+    return { campaign: c, units: units, builds: sortBuilds(builds), sources: raw.sources };
+  }
+
+  /** Tracker order: Video, then HTML, then Static; within each, smallest to largest, then shortest first. */
+  function sortBuilds(list) {
+    const rank = (b) => b.media_type === 'Video' ? 0 : (b.media_type === 'HTML' ? 1 : 2);
+    const area = (b) => {
+      const m = /(\d+)x(\d+)/.exec(String(b.dimensions || b.ad_unit_size || ''));
+      return m ? Number(m[1]) * Number(m[2]) : Infinity;
+    };
+    const secs = (b) => HWH.parseSeconds(b.length);
+    return list.slice().sort((a, b) =>
+      rank(a) - rank(b) || area(a) - area(b) || secs(a) - secs(b) || String(a.build_id).localeCompare(String(b.build_id)));
   }
 
   function isLive(b) { return b.status !== 'Excluded' && b.status !== 'Not on plan'; }
@@ -256,7 +268,7 @@
       open: live.filter(b => !b.delivered).length
     };
     const chip = (k, label) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-filter="${k}">${label}<span class="n">${counts[k]}</span></button>`;
-    h += `<div class="toolbar">${chip('all', 'All Units')}${chip('static', 'Static')}${counts.html ? chip('html', 'HTML') : ''}${chip('video', 'Video')}
+    h += `<div class="toolbar">${chip('all', 'All Units')}${chip('video', 'Video')}${counts.html ? chip('html', 'HTML') : ''}${chip('static', 'Static')}
       <input class="search" id="search" placeholder="Search size, publisher, format…" value="${esc(S.q)}" aria-label="Search builds"></div>`;
 
     h += buildTable(filtered(live), 'live');
