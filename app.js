@@ -1,0 +1,982 @@
+/**
+ * HWH Media Tracker — the page.
+ *
+ * Screens: Campaigns (home), and per campaign: Tracker, Full media plan, Documents.
+ * Flow: upload documents → Claude reads them (reader.js) → review the proposed
+ * builds → save → the team ticks HWH review / Brand review / Brand approved / Delivered.
+ *
+ * Everything shared lives in store.js; this file only renders and reacts.
+ */
+{
+  /** The tracker's claude.ai link, used for "Copy link to this campaign". Set after publishing. */
+  const APP_URL = 'https://claude.ai/artifact/PX5ycPKF98fMVvuVPiEGss';
+
+  const TRACK = [['hwh_review', 'HWH review'], ['brand_review', 'Brand review'], ['brand_approved', 'Brand approved'], ['delivered', 'Delivered']];
+  const PLAN_FIELDS = ['publisher', 'ad_unit_size', 'media_type', 'length', 'platform', 'dimensions', 'ratio', 'max_weight', 'file_format',
+    'creative_guidelines', 'cta', 'other_info', 'placement', 'build_type', 'note', 'source', 'variant', 'id'];
+  const SNAPSHOT_FIELDS = ['label', 'build_id', 'ad_unit_size', 'media_type', 'length', 'dimensions', 'ratio', 'max_weight', 'file_format',
+    'creative_guidelines', 'cta', 'publishers', 'platforms', 'other_info'];
+
+  const S = {
+    started: false, dbMissing: false, canWrite: true, myName: '',
+    campaigns: null, campaignsErr: '', stale: false,
+    cid: null, raw: null, data: null, campaignErr: '', campaignStale: false, unsubOne: null,
+    tab: 'home', filter: 'all', q: '', open: new Set(), showExcluded: false, showArchived: false,
+    pending: [], removeIds: new Set(), review: null, ctl: null
+  };
+
+  /* ---------------- plumbing ---------------- */
+  const $ = (sel) => document.querySelector(sel);
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  let toastTimer;
+  function toast(msg, err) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.className = 'toast open' + (err ? ' err' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = 'toast'; }, err ? 9000 : 3500);
+  }
+  function fail(e) { busy(false); toast((e && e.message) || String(e), true); }
+  function busy(on, html) {
+    $('#busy').classList.toggle('open', !!on);
+    if (html) $('#busyMsg').innerHTML = html;
+  }
+  function fmt(ms) {
+    if (!ms) return '';
+    const d = new Date(Number(ms));
+    const p = (n) => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  let renderQueued = false;
+  function scheduleRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => { renderQueued = false; render(); });
+  }
+  const name = (id) => Store.nameOf(id, scheduleRender);
+  function ro() { return !S.canWrite || !!(S.data && S.data.campaign.status === 'Archived'); }
+  function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+  /* ---------------- dialogs (the page can't use prompt/confirm) ---------------- */
+  let dlgDone = null;
+  function ask(o) {
+    $('#dlgTitle').textContent = o.title || '';
+    $('#dlgText').textContent = o.text || '';
+    $('#dlgText').style.display = o.text ? '' : 'none';
+    $('#dlgOk').textContent = o.ok || 'OK';
+    $('#dlgCancel').textContent = o.cancel || 'Cancel';
+    $('#dlgCancel').style.display = o.cancel === false ? 'none' : '';
+    const field = $('#dlgField');
+    field.innerHTML = '';
+    let input = null;
+    if (o.input !== undefined) {
+      input = document.createElement('input');
+      input.value = o.input || '';
+      input.placeholder = o.placeholder || '';
+      if (o.readonly) input.readOnly = true;
+      field.appendChild(input);
+    }
+    $('#dlgScrim').classList.add('open');
+    setTimeout(() => (input || $('#dlgOk')).focus(), 30);
+    if (input && o.readonly) setTimeout(() => input.select(), 40);
+    return new Promise((resolve) => {
+      dlgDone = (ok) => {
+        $('#dlgScrim').classList.remove('open');
+        dlgDone = null;
+        resolve(ok ? (input ? input.value : true) : (o.cancelValue !== undefined ? o.cancelValue : null));
+      };
+    });
+  }
+  $('#dlg').addEventListener('submit', (e) => { e.preventDefault(); if (dlgDone) dlgDone(true); });
+  $('#dlgCancel').addEventListener('click', () => { if (dlgDone) dlgDone(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dlgDone) dlgDone(false); });
+
+  /* ---------------- derive the tracker from stored data ---------------- */
+  function hasProgress(st) {
+    if (!st) return false;
+    const ch = st.checks || {};
+    return TRACK.some(t => ch[t[0]] && ch[t[0]].v === true) || !!String(st.notes || '').trim();
+  }
+
+  function derive(raw) {
+    const c = raw.campaign;
+    if (!c) return null;
+    const v = Number(c.plan_version) || 0;
+    const units = Object.values(raw.chunks)
+      .filter(ch => ch.version === v)
+      .sort((a, b) => a.index - b.index)
+      .flatMap(ch => (ch.units || []).map(u => Object.assign({}, u)));
+    const groups = HWH.groupUnits(units);
+    const idOf = {};
+    groups.forEach(g => g.unit_ids.forEach(id => { idOf[id] = g.build_id; }));
+    units.forEach(u => { u.build_id = idOf[u.id] || ''; });
+
+    const seen = {};
+    const teamFields = (row, st) => {
+      const ch = st.checks || {};
+      TRACK.forEach(t => {
+        const x = ch[t[0]] || {};
+        row[t[0]] = x.v === true;
+        row[t[0] + '_by'] = x.v === true ? x.by || '' : '';
+        row[t[0] + '_at'] = x.v === true ? x.at || '' : '';
+      });
+      row.notes = st.notes || '';
+      const edits = Array.isArray(st.edits) ? st.edits : [];
+      edits.forEach(e => { if (e && e.f) row[e.f] = String(e.v == null ? '' : e.v); });
+      row.edited_fields = edits.map(e => e.f).join(', ');
+    };
+    const builds = groups.map(g => {
+      const key = Store.keyFor(g.build_id);
+      seen[key] = true;
+      const st = raw.builds[key] || {};
+      const row = Object.assign({}, g, { key: key });
+      row.status = st.status === 'Excluded' ? 'Excluded' : 'Active';
+      if (g.parser_notes) row.flags = [g.flags, 'Parser: ' + g.parser_notes].filter(Boolean).join('\n');
+      teamFields(row, st);
+      return row;
+    });
+    Object.keys(raw.builds).forEach(key => {
+      if (seen[key]) return;
+      const st = raw.builds[key];
+      if (!hasProgress(st) || !st.snapshot) return;
+      const row = Object.assign({}, st.snapshot, { key: key, unit_count: 0, flags: '', merge_notes: '' });
+      row.status = st.status === 'Excluded' ? 'Excluded' : 'Not on plan';
+      teamFields(row, st);
+      builds.push(row);
+    });
+    return { campaign: c, units: units, builds: builds, sources: raw.sources };
+  }
+
+  function isLive(b) { return b.status !== 'Excluded' && b.status !== 'Not on plan'; }
+  function editedSet(b) { return new Set(String(b.edited_fields || '').split(',').map(x => x.trim()).filter(Boolean)); }
+
+  function countsOf(builds) {
+    const live = builds.filter(isLive);
+    const c = { builds: live.length, placements: live.reduce((a, b) => a + Number(b.unit_count || 0), 0) };
+    TRACK.forEach(t => { c[t[0]] = live.filter(b => b[t[0]]).length; });
+    return c;
+  }
+
+  /** After one of our own changes, keep the campaign list's progress counts current. */
+  function syncCounts() {
+    setTimeout(() => {
+      const d = S.data;
+      if (!d || ro()) return;
+      const next = countsOf(d.builds);
+      const cur = d.campaign.counts || {};
+      if (Object.keys(next).some(k => Number(cur[k]) !== next[k])) {
+        Store.updateCampaign(d.campaign.id, { counts: next }).catch(() => {});
+      }
+    }, 500);
+  }
+
+  function snapshotOf(b) {
+    const s = {};
+    SNAPSHOT_FIELDS.forEach(f => { s[f] = b[f] == null ? '' : String(b[f]); });
+    return s;
+  }
+  function buildByKey(key) { return S.data && S.data.builds.find(x => x.key === key); }
+
+  /* ---------------- header ---------------- */
+  function renderHeader() {
+    const home = S.tab === 'home';
+    document.body.classList.toggle('is-home', home);
+    document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+    $('#who').textContent = (S.myName || '').split(' ')[0] || 'Account';
+    $('#whoBtn').disabled = home || !S.data;
+    if (home || !S.data) return;
+    $('#mArchive').textContent = S.data.campaign.status === 'Archived' ? 'Restore this campaign' : 'Archive this campaign';
+    $('#mArchive').style.display = S.canWrite ? '' : 'none';
+    $('#mRename').style.display = ro() ? 'none' : '';
+  }
+
+  /* ---------------- tracker ---------------- */
+  function filtered(list) {
+    const q = S.q.trim().toLowerCase();
+    return list.filter(b => {
+      if (S.filter === 'static' && String(b.media_type).indexOf('Static') !== 0) return false;
+      if (S.filter === 'video' && b.media_type !== 'Video') return false;
+      if (S.filter === 'check' && !b.flags) return false;
+      if (S.filter === 'open' && b.delivered) return false;
+      if (q && ![b.ad_unit_size, b.dimensions, b.publishers, b.file_format, b.creative_guidelines, b.notes].join(' ').toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  function banners() {
+    let h = '';
+    if (!S.canWrite) h += `<div class="banner">You have view access to this tracker, so you can look but not change anything. Ask its owner for Contributor access.</div>`;
+    if (S.campaignStale || S.stale) h += `<div class="banner">Can't reach the tracker's storage right now. What you see may be out of date.</div>`;
+    return h;
+  }
+
+  function renderTracker() {
+    const d = S.data;
+    const live = d.builds.filter(isLive);
+    const off = d.builds.filter(b => b.status === 'Not on plan');
+    const excluded = d.builds.filter(b => b.status === 'Excluded');
+    let h = banners();
+
+    if (d.campaign.status === 'Archived') {
+      h += `<div class="banner" style="display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap">
+        <span>Archived by ${esc(name(d.campaign.archived_by))} on ${esc(fmt(d.campaign.archived_at))}. It's read-only until restored.</span>
+        ${S.canWrite ? `<button class="btn sm" data-restore-campaign="${esc(d.campaign.id)}">Restore campaign</button>` : ''}</div>`;
+    }
+    h += `<div class="titlebar"><div><div class="eyebrow"><a href="#" style="text-decoration:none">← All campaigns</a></div><h1 id="campName" title="${ro() ? '' : 'Click to rename'}">${esc(d.campaign.name)}</h1></div>
+      <div class="actions">${ro() ? '' : '<button class="btn" id="uploadBtn">⬆ Upload plan &amp; specs</button>'}</div></div>`;
+
+    if (!d.builds.length) {
+      h += `<div class="tablewrap"><div class="empty"><h2>No media plan yet</h2>
+        <p>Upload the media plan and spec sheets. You'll see the list of builds to check before anything is saved.</p>
+        ${ro() ? '' : '<button class="btn pink" id="uploadBtn2">Upload plan &amp; specs</button>'}</div></div>`;
+      $('#main').innerHTML = h;
+      return;
+    }
+
+    const n = live.length;
+    const stat = (k, label) => {
+      const c = live.filter(b => b[k]).length;
+      return `<div class="stat"><div class="k">${label}</div><div class="v">${c} <small>/ ${n}</small></div><div class="bar"><i style="width:${n ? Math.round(c / n * 100) : 0}%"></i></div></div>`;
+    };
+    const placements = live.reduce((a, b) => a + Number(b.unit_count || 0), 0);
+    h += `<div class="summary">
+      <div class="stat"><div class="k">Builds</div><div class="v">${n} <small>from ${placements} placements</small></div></div>
+      ${TRACK.map(t => stat(t[0], t[1])).join('')}
+    </div>`;
+
+    const counts = {
+      all: live.length,
+      static: live.filter(b => String(b.media_type).indexOf('Static') === 0).length,
+      video: live.filter(b => b.media_type === 'Video').length,
+      check: live.filter(b => b.flags).length,
+      open: live.filter(b => !b.delivered).length
+    };
+    const chip = (k, label) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-filter="${k}">${label}<span class="n">${counts[k]}</span></button>`;
+    h += `<div class="toolbar">${chip('all', 'All')}${chip('static', 'Static')}${chip('video', 'Video')}${chip('check', 'Needs a look')}${chip('open', 'Not delivered')}
+      <input class="search" id="search" placeholder="Search size, publisher, format…" value="${esc(S.q)}" aria-label="Search builds"></div>`;
+
+    h += buildTable(filtered(live), 'live');
+
+    if (off.length) {
+      h += `<div class="section-h">No longer on the plan · ${off.length}</div>
+        <p class="muted" style="margin:-4px 0 10px;font-size:13px">These builds dropped off the latest plan. They're kept because someone ticked a box or left a note. Remove them once you've confirmed they aren't needed.</p>`;
+      h += buildTable(off, 'off');
+    }
+    if (excluded.length) {
+      h += `<div class="section-h">Removed by the team · ${excluded.length} <button class="btn sm ghost" id="toggleExcluded">${S.showExcluded ? 'Hide' : 'Show'}</button></div>`;
+      if (S.showExcluded) h += buildTable(excluded, 'excluded');
+    }
+    $('#main').innerHTML = h;
+  }
+
+  function buildTable(list, mode) {
+    if (!list.length) return `<div class="tablewrap"><div class="empty" style="padding:36px">Nothing matches this filter.</div></div>`;
+    let h = `<div class="tablewrap"><table><thead><tr>
+      <th>Ad unit size</th><th>Type</th><th>Length</th><th>Dimensions</th><th>Ratio</th><th>Max weight</th><th>Format</th><th>Creative guidelines</th><th class="c">CTA</th>
+      ${TRACK.map(t => `<th class="c">${t[1].replace(' ', '<br>')}</th>`).join('')}<th></th></tr></thead><tbody>`;
+    list.forEach(b => {
+      const ed = editedSet(b);
+      const dash = '<span class="muted">—</span>';
+      const cell = (k, cls, text) => {
+        const inner = text != null ? text : (esc(b[k]) || dash);
+        return ro() ? `<span class="${cls || ''}">${inner}</span>`
+          : `<span class="editable ${ed.has(k) ? 'edited' : ''} ${cls || ''}" data-edit="${k}" data-id="${esc(b.key)}" title="Click to edit">${inner}</span>`;
+      };
+      const isOpen = S.open.has(b.key);
+      const pubs = String(b.publishers || '').split(',').map(x => x.trim()).filter(Boolean);
+      const pubLine = pubs.length > 3 ? pubs.slice(0, 3).join(' · ') + ` +${pubs.length - 3}` : pubs.join(' · ');
+      h += `<tr class="row ${b.delivered ? 'done' : ''}">
+        <td><div style="display:flex;gap:4px"><button class="exp" data-open="${esc(b.key)}" aria-label="Details">${isOpen ? '▾' : '▸'}</button><div>
+          <div class="u-size">${esc(b.ad_unit_size || b.dimensions || (b.ratio ? b.ratio + ' ratio' : 'Unsized'))}</div>
+          <div class="u-sub">${esc(pubLine || '—')}</div>
+          <div class="u-meta">${Number(b.unit_count) ? `${b.unit_count} placement${b.unit_count == 1 ? '' : 's'} on plan` : 'Not on current plan'}</div>
+          ${b.flags ? `<span class="flag" data-open="${esc(b.key)}">Needs a look</span>` : ''}
+        </div></div></td>
+        <td class="val">${esc(b.media_type)}</td>
+        <td class="val">${esc(b.length) || dash}</td>
+        <td class="val">${esc(b.dimensions) || dash}</td>
+        <td class="val">${cell('ratio')}</td>
+        <td class="val">${cell('max_weight')}</td>
+        <td>${cell('file_format')}</td>
+        <td>${cell('creative_guidelines', '', b.creative_guidelines ? `<div class="gl">${esc(b.creative_guidelines)}</div>` : dash)}</td>
+        <td class="c">${cell('cta', b.cta === 'Yes' ? 'cta-yes' : '', esc(b.cta) || '<span class="muted">?</span>')}</td>
+        ${TRACK.map(t => {
+          const by = b[t[0] + '_by'];
+          const tip = by ? 'Ticked by ' + name(by) + ' · ' + fmt(b[t[0] + '_at']) : t[1];
+          return `<td class="chk"><input type="checkbox" class="box" data-check="${t[0]}" data-id="${esc(b.key)}" ${b[t[0]] ? 'checked' : ''} ${ro() ? 'disabled' : ''} title="${esc(tip)}" aria-label="${t[1]}"></td>`;
+        }).join('')}
+        <td>${ro() ? '' : mode === 'excluded'
+          ? `<button class="btn sm" data-restore="${esc(b.key)}">Restore</button>`
+          : `<button class="x" data-exclude="${esc(b.key)}" title="Remove from tracker" aria-label="Remove from tracker">✕</button>`}</td>
+      </tr>`;
+      if (isOpen) h += detailRow(b);
+    });
+    return h + '</tbody></table></div>';
+  }
+
+  function detailRow(b) {
+    const units = Number(b.unit_count) ? S.data.units.filter(u => u.build_id === b.build_id) : [];
+    const ed = editedSet(b);
+    const merged = units.length > 1;
+    let h = `<tr class="detail"><td colspan="14">`;
+    if (b.flags) h += `<div class="note" style="border-color:var(--amber)">${esc(b.flags)}</div>`;
+    if (b.merge_notes) h += `<div class="note">${esc(b.merge_notes)}</div>`;
+    h += `<div class="detail-grid">
+      <div><h4>Creative guidelines (all placements)</h4><pre>${esc(b.creative_guidelines) || '<span class="muted">None listed</span>'}</pre></div>
+      <div><h4>Other info</h4><pre>${esc(b.other_info) || '<span class="muted">None</span>'}</pre>
+        <h4 style="margin-top:14px">Team notes</h4><textarea data-notes="${esc(b.key)}" ${ro() ? 'readonly' : ''} placeholder="Anything the team should know about this build" aria-label="Team notes">${esc(b.notes)}</textarea></div>
+    </div>`;
+    if (ed.size) {
+      h += `<p class="muted" style="font-size:13px">Edited on the tracker: ${esc([...ed].join(', '))}. These values stay even when a new plan is uploaded. ${ro() ? '' : `<button class="btn sm" data-reset="${esc(b.key)}">Reset to plan values</button>`}</p>`;
+    }
+    if (units.length) {
+      h += `<h4>Placements in this build ${merged ? '<span class="muted" style="text-transform:none;letter-spacing:0">— choose “Separate build” to make a placement its own version</span>' : ''}</h4>
+        <div style="overflow-x:auto"><table class="sub"><thead><tr><th>Publisher</th><th>Placement</th><th>Platform</th><th>Weight</th><th>Format</th><th>CTA</th><th>Source</th><th>Build</th></tr></thead><tbody>`;
+      units.forEach(u => {
+        h += `<tr><td>${esc(u.publisher)}</td><td>${esc(u.placement)}</td><td>${esc(u.platform)}</td><td class="val">${esc(u.max_weight)}</td>
+          <td>${esc(u.file_format)}</td><td>${esc(u.cta)}</td><td class="muted">${esc(u.source)}</td>
+          <td>${variantSelect(u.variant, `data-variant="${esc(u.id)}" ${ro() ? 'disabled' : ''} aria-label="Build for this placement"`)}</td></tr>`;
+      });
+      h += `</tbody></table></div>`;
+    }
+    return h + '</td></tr>';
+  }
+
+  function variantSelect(v, attr) {
+    v = String(v || '');
+    const opts = [['', 'Shared build'], ['2', 'Separate build 2'], ['3', 'Separate build 3'], ['4', 'Separate build 4'], ['delete', 'Delete']];
+    return `<select ${attr}>${opts.map(o => `<option value="${o[0]}" ${o[0] === v ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>`;
+  }
+
+  /* ---------------- full plan + documents ---------------- */
+  const PLAN_VIEW = [['publisher', 'Publisher'], ['ad_unit_size', 'Size'], ['media_type', 'Type'], ['length', 'Length'], ['platform', 'Platform'],
+    ['dimensions', 'Dimensions'], ['ratio', 'Ratio'], ['max_weight', 'Max weight'], ['file_format', 'Format'], ['creative_guidelines', 'Creative guidelines'],
+    ['cta', 'CTA'], ['other_info', 'Other info'], ['placement', 'Placement'], ['source', 'Source']];
+
+  function renderPlan() {
+    const d = S.data;
+    let h = banners() + `<div class="titlebar"><div><div class="eyebrow">${esc(d.campaign.name)}</div><h1 style="cursor:default">Full media plan</h1></div>
+      <div class="actions"><button class="btn pink" data-export>Download Excel</button></div></div>
+      <p class="muted" style="margin:0 0 14px">All ${d.units.length} placements, with every spec Claude found. To correct a value the team builds to, click it on the Tracker; those edits are kept when a new plan is uploaded.</p>`;
+    if (!d.units.length) { $('#main').innerHTML = h + `<div class="tablewrap"><div class="empty">No plan uploaded yet.</div></div>`; return; }
+    h += `<div class="tablewrap"><table><thead><tr>${PLAN_VIEW.map(c => `<th>${c[1]}</th>`).join('')}</tr></thead><tbody>`;
+    d.units.forEach(u => {
+      h += `<tr class="row">${PLAN_VIEW.map(c => c[0] === 'creative_guidelines' || c[0] === 'other_info'
+        ? `<td><div class="gl" style="max-width:280px">${esc(u[c[0]])}</div></td>`
+        : `<td class="${['ad_unit_size', 'dimensions', 'max_weight', 'length'].includes(c[0]) ? 'val' : ''}">${esc(u[c[0]])}</td>`).join('')}</tr>`;
+    });
+    $('#main').innerHTML = h + '</tbody></table></div>';
+  }
+
+  function renderSources() {
+    const d = S.data;
+    let h = banners() + `<div class="titlebar"><div><div class="eyebrow">${esc(d.campaign.name)}</div><h1 style="cursor:default">Documents</h1></div>
+      <div class="actions">${ro() ? '' : '<button class="btn" id="uploadBtn">⬆ Upload plan &amp; specs</button>'}</div></div>`;
+    if (!d.sources.length) { $('#main').innerHTML = h + `<div class="tablewrap"><div class="empty">No documents yet.</div></div>`; return; }
+    h += `<div class="tablewrap"><table><thead><tr><th>Document</th><th>Kind</th><th>Status</th><th>Added by</th><th>Added</th><th>Note</th></tr></thead><tbody>`;
+    d.sources.slice().reverse().forEach(s => {
+      const nm = s.asset_id && /^[A-Za-z0-9_-]+$/.test(s.asset_id)
+        ? `<a href="/_blob/${esc(s.asset_id)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name);
+      h += `<tr class="row"><td>${nm}</td><td><span class="kind">${esc(s.kind)}</span></td>
+        <td>${s.status === 'Active' ? 'In use' : '<span class="muted">Replaced</span>'}</td><td>${esc(name(s.added_by))}</td><td class="val">${esc(fmt(s.added_at))}</td>
+        <td class="muted" style="font-size:12.5px">${esc(s.note)}</td></tr>`;
+    });
+    $('#main').innerHTML = h + '</tbody></table></div>';
+  }
+
+  /* ---------------- campaigns home ---------------- */
+  function progress(c, k) {
+    const counts = c.counts || {};
+    const n = Number(counts.builds) || 0, v = Number(counts[k]) || 0;
+    if (!n) return '<span class="muted">—</span>';
+    return `<div class="prog"><span class="val">${v} / ${n}</span><div class="bar"><i style="width:${Math.round(v / n * 100)}%"></i></div></div>`;
+  }
+
+  function renderHome() {
+    if (S.dbMissing) {
+      $('#main').innerHTML = `<div class="empty"><h2>Sign in to use the tracker</h2><p>Campaigns are saved to this page's shared storage, which needs you to be signed in to Claude. Open the tracker in claude.ai, signed in with your HWH account.</p></div>`;
+      return;
+    }
+    if (S.campaignsErr) {
+      $('#main').innerHTML = `<div class="empty"><h2>Couldn't load campaigns</h2><p>${esc(S.campaignsErr)}</p></div>`;
+      return;
+    }
+    if (!S.campaigns) {
+      $('#main').innerHTML = `<div class="empty"><div class="spin" style="margin:0 auto"></div><p>${S.stale ? 'Still trying to reach the tracker\'s storage…' : 'Loading campaigns…'}</p></div>`;
+      return;
+    }
+    const all = S.campaigns.slice().sort((a, b) => (b.updated_at || b.created_at || 0) - (a.updated_at || a.created_at || 0));
+    const live = all.filter(c => c.status !== 'Archived');
+    const archived = all.filter(c => c.status === 'Archived');
+    let h = banners();
+    h += `<div class="titlebar"><div><div class="eyebrow">High Wide &amp; Handsome</div><h1 style="cursor:default">Campaigns</h1></div>
+      <div class="actions">${S.canWrite ? '<button class="btn pink" id="newCampaign">+ New campaign</button>' : ''}</div></div>`;
+    const table = (list, isArchived) => `<div class="tablewrap"><table><thead><tr><th>Campaign</th><th>HWH reviewed</th><th>Brand approved</th><th>Delivered</th>
+      <th>${isArchived ? 'Archived' : 'Last change'}</th><th></th></tr></thead><tbody>${list.map(c => {
+        const nb = Number((c.counts || {}).builds) || 0;
+        return `<tr class="row">
+        <td><div class="camp-name"><a href="#c-${esc(c.id)}">${esc(c.name)}</a></div>
+          <div class="u-sub">${nb ? nb + ' builds' : 'No plan yet'} · ${esc(name(c.created_by))}</div></td>
+        <td>${progress(c, 'hwh_review')}</td><td>${progress(c, 'brand_approved')}</td><td>${progress(c, 'delivered')}</td>
+        <td class="val muted">${esc(fmt(isArchived ? c.archived_at : (c.updated_at || c.created_at)))}</td>
+        <td style="text-align:right">${!S.canWrite ? '' : isArchived
+          ? `<button class="btn sm" data-restore-campaign="${esc(c.id)}">Restore</button>`
+          : `<button class="btn sm ghost" data-archive-campaign="${esc(c.id)}">Archive</button>`}</td></tr>`;
+      }).join('')}</tbody></table></div>`;
+    if (live.length) h += table(live, false);
+    else h += `<div class="tablewrap"><div class="empty"><h2>No live campaigns</h2><p>Start one, then upload its media plan and specs.</p>
+      ${S.canWrite ? '<button class="btn pink" id="newCampaign2">+ New campaign</button>' : ''}</div></div>`;
+    if (archived.length) {
+      h += `<div class="section-h">Archived · ${archived.length} <button class="btn sm ghost" id="toggleArchived">${S.showArchived ? 'Hide' : 'Show'}</button></div>`;
+      if (S.showArchived) h += table(archived, true);
+    }
+    $('#main').innerHTML = h;
+  }
+
+  function render() {
+    renderHeader();
+    if (S.tab === 'home') { renderHome(); return; }
+    if (S.campaignErr) {
+      $('#main').innerHTML = `<div class="empty"><h2>Couldn't open this campaign</h2><p>${esc(S.campaignErr)}</p><a href="#" class="btn">← All campaigns</a></div>`;
+      return;
+    }
+    if (!S.data) {
+      const gone = S.raw && S.raw.loaded.campaign && !S.raw.campaign;
+      $('#main').innerHTML = gone
+        ? `<div class="empty"><h2>This campaign doesn't exist</h2><p>The link may be wrong, or the campaign was removed.</p><a href="#" class="btn">← All campaigns</a></div>`
+        : `<div class="empty"><div class="spin" style="margin:0 auto"></div><p>${S.campaignStale ? 'Still trying to reach the tracker\'s storage…' : 'Loading campaign…'}</p></div>`;
+      return;
+    }
+    if (S.tab === 'plan') renderPlan();
+    else if (S.tab === 'sources') renderSources();
+    else renderTracker();
+  }
+
+  /* ---------------- routing (#c-<id> opens a campaign) ---------------- */
+  function go(cid) {
+    const want = cid ? '#c-' + cid : '';
+    if (location.hash === want || (!cid && (location.hash === '' || location.hash === '#'))) route(cid);
+    else location.hash = want;
+  }
+  function fromHash() {
+    const m = /^#c-([A-Za-z0-9]+)$/.exec(location.hash);
+    route(m ? m[1] : null);
+  }
+  function route(cid) {
+    if (S.unsubOne && S.cid !== cid) { S.unsubOne(); S.unsubOne = null; }
+    if (cid && S.cid === cid && S.unsubOne) { if (S.tab === 'home') S.tab = 'tracker'; render(); return; }
+    S.open.clear(); S.filter = 'all'; S.q = ''; S.showExcluded = false;
+    S.cid = cid; S.raw = null; S.data = null; S.campaignErr = ''; S.campaignStale = false;
+    S.tab = cid ? 'tracker' : 'home';
+    $('#menu').classList.remove('open');
+    render();
+    window.scrollTo(0, 0);
+    if (!cid || S.dbMissing || !S.started) return;
+    S.unsubOne = Store.watchCampaign(cid,
+      (raw) => { if (S.cid !== cid) return; S.raw = raw; S.data = derive(raw); S.campaignStale = false; scheduleRender(); },
+      () => { if (S.cid === cid) { S.campaignStale = true; scheduleRender(); } },
+      (e) => { if (S.cid === cid) { S.campaignErr = e.message; scheduleRender(); } });
+  }
+
+  /* ---------------- campaign actions ---------------- */
+  async function newCampaign() {
+    const nm = await ask({ title: 'New campaign', text: 'Name the campaign, e.g. “Tree Top Apple Crisps K-12 2027”.', input: '', ok: 'Create' });
+    if (!nm || !nm.trim()) return;
+    const clean = nm.trim();
+    const clash = (S.campaigns || []).find(c => c.status !== 'Archived' && String(c.name).trim().toLowerCase() === clean.toLowerCase());
+    if (clash) {
+      const again = await ask({ title: 'That name is taken', text: `A live campaign called “${clash.name}” already exists.`, ok: 'Create another anyway', cancel: 'Open the existing one', cancelValue: 'open' });
+      if (again === 'open') { go(clash.id); return; }
+      if (!again) return;
+    }
+    busy(true, 'Creating the campaign…');
+    try {
+      const cid = await Store.createCampaign(clean);
+      busy(false);
+      go(cid);
+      toast('Campaign created. Upload its media plan and specs to get started.');
+    } catch (e) { fail(e); }
+  }
+
+  async function archiveCampaign(id) {
+    const c = (S.campaigns || []).find(x => x.id === id) || (S.data && S.data.campaign);
+    if (!c) return;
+    const ok = await ask({ title: `Archive “${c.name}”?`, text: 'It moves to the Archived list and becomes read-only. Nothing is deleted, and anyone can restore it.', ok: 'Archive' });
+    if (!ok) return;
+    try {
+      await Store.updateCampaign(id, { status: 'Archived', archived_by: Store.me() || '', archived_at: Date.now() });
+      toast('Archived.');
+      if (S.cid === id) go(null);
+    } catch (e) { fail(e); }
+  }
+
+  async function restoreCampaign(id) {
+    try {
+      await Store.updateCampaign(id, { status: 'Active', archived_by: '', archived_at: 0 });
+      toast('Restored.');
+    } catch (e) { fail(e); }
+  }
+
+  async function rename() {
+    if (!S.data || ro()) return;
+    const nm = await ask({ title: 'Rename campaign', input: S.data.campaign.name, ok: 'Save' });
+    if (!nm || !nm.trim() || nm.trim() === S.data.campaign.name) return;
+    try { await Store.updateCampaign(S.cid, { name: nm.trim() }); } catch (e) { fail(e); }
+  }
+
+  async function copyLink() {
+    $('#menu').classList.remove('open');
+    if (!APP_URL) {
+      await ask({ title: 'Link to this campaign', text: 'Use Share → Copy link at the top of this page while this campaign is open. The link opens straight to it.', ok: 'Got it', cancel: false });
+      return;
+    }
+    const link = APP_URL + '#c-' + S.cid;
+    const ok = await ask({ title: 'Link to this campaign', text: 'Anyone at HWH with access to the tracker can open it.', input: link, readonly: true, ok: 'Copy', cancel: 'Close' });
+    if (ok) {
+      try { await navigator.clipboard.writeText(link); toast('Link copied.'); } catch (e) { toast('Select the link and copy it.', true); }
+    }
+  }
+
+  /* ---------------- build actions ---------------- */
+  async function patch(key, partial) {
+    const b = buildByKey(key);
+    try {
+      await Store.patchBuild(S.cid, key, partial, b && Number(b.unit_count) ? snapshotOf(b) : null);
+      syncCounts();
+    } catch (e) { fail(e); }
+  }
+  function currentEdits(key) {
+    const st = (S.raw && S.raw.builds[key]) || {};
+    return Array.isArray(st.edits) ? st.edits.slice() : [];
+  }
+
+  async function savePlanUnits(units, keepHistory) {
+    const clean = units.map(u => {
+      const o = {};
+      PLAN_FIELDS.forEach(f => { o[f] = u[f] == null ? '' : String(u[f]); });
+      if (!o.id) o.id = newId();
+      return o;
+    });
+    await Store.savePlan(S.cid, S.data.campaign, clean, S.data.units.map(u => {
+      const o = {}; PLAN_FIELDS.forEach(f => { o[f] = u[f] == null ? '' : String(u[f]); }); return o;
+    }), keepHistory);
+    return clean;
+  }
+
+  async function setVariant(unitId, value) {
+    const units = S.data.units.map(u => u.id === unitId ? Object.assign({}, u, { variant: value }) : u);
+    busy(true, 'Updating builds…');
+    try { await savePlanUnits(units, false); busy(false); syncCounts(); toast('Builds updated.'); } catch (e) { fail(e); }
+  }
+
+  async function deleteUnit(unitId) {
+    const units = S.data.units.filter(u => u.id !== unitId);
+    busy(true, 'Removing the placement…');
+    try { await savePlanUnits(units, false); busy(false); syncCounts(); toast('Placement removed.'); } catch (e) { fail(e); }
+  }
+
+  /* ---------------- Excel export ---------------- */
+  async function exportXlsx() {
+    $('#menu').classList.remove('open');
+    const d = S.data;
+    if (!d) return;
+    const downloads = await claude.use('downloads');
+    if (!downloads) { toast('Downloads aren\'t available in this view. Open the tracker in claude.ai.', true); return; }
+    busy(true, 'Building the Excel file…');
+    try {
+      await Extract.load(Extract.XLSX_SRC);
+      const ids = new Set();
+      d.builds.forEach(b => TRACK.forEach(t => { if (b[t[0] + '_by']) ids.add(b[t[0] + '_by']); }));
+      d.sources.forEach(s => { if (s.added_by) ids.add(s.added_by); });
+      await new Promise(r => { ids.forEach(id => name(id)); setTimeout(r, 600); });
+
+      const wb = XLSX.utils.book_new();
+      const add = (title, head, rows, widths) => {
+        const ws = XLSX.utils.aoa_to_sheet([head].concat(rows));
+        ws['!cols'] = head.map((h, i) => ({ wch: widths[i] || 16 }));
+        ws['!freeze'] = { xSplit: 0, ySplit: 1 };
+        XLSX.utils.book_append_sheet(wb, ws, title);
+      };
+      const yes = (v) => v ? 'Yes' : '';
+      add('Builds',
+        ['Ad unit size', 'Media type', 'Length', 'Dimensions', 'Ratio', 'Max weight', 'File format', 'Creative guidelines', 'CTA',
+          'HWH review', 'Brand review', 'Brand approved', 'Delivered', 'Status', 'Publishers', 'Platforms', 'Placements', 'Check',
+          'Merge notes', 'Team notes', 'Other info', 'HWH review by', 'Brand review by', 'Brand approved by', 'Delivered by', 'Edited on tracker'],
+        d.builds.map(b => [b.ad_unit_size, b.media_type, b.length, b.dimensions, b.ratio, b.max_weight, b.file_format, b.creative_guidelines, b.cta,
+          yes(b.hwh_review), yes(b.brand_review), yes(b.brand_approved), yes(b.delivered), b.status, b.publishers, b.platforms, Number(b.unit_count) || 0,
+          b.flags, b.merge_notes, b.notes, b.other_info,
+          ...TRACK.map(t => b[t[0] + '_by'] ? name(b[t[0] + '_by']) + ' · ' + fmt(b[t[0] + '_at']) : ''), b.edited_fields]),
+        [14, 14, 8, 12, 10, 11, 16, 50, 8, 10, 10, 10, 10, 11, 30, 20, 10, 40, 40, 40, 40, 24, 24, 24, 24, 20]);
+      add('Full Media Plan',
+        ['Publisher', 'Ad unit size', 'Media type', 'Length', 'Platform', 'Dimensions', 'Ratio', 'Max weight', 'File format', 'Creative guidelines',
+          'CTA', 'Other info', 'Placement / line item', 'Build type', 'Parser note', 'Source documents', 'Build separately', 'Build'],
+        d.units.map(u => [u.publisher, u.ad_unit_size, u.media_type, u.length, u.platform, u.dimensions, u.ratio, u.max_weight, u.file_format,
+          u.creative_guidelines, u.cta, u.other_info, u.placement, u.build_type, u.note, u.source, u.variant, u.build_id]),
+        [18, 12, 10, 8, 14, 12, 8, 10, 16, 50, 8, 40, 28, 10, 30, 24, 10, 36]);
+      add('Sources', ['Name', 'Kind', 'Status', 'Added by', 'Added', 'Note'],
+        d.sources.map(s => [s.name, s.kind, s.status === 'Active' ? 'In use' : 'Replaced', name(s.added_by), fmt(s.added_at), s.note]),
+        [40, 8, 10, 20, 16, 40]);
+      const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      busy(false);
+      const fname = 'HWH Media Tracker - ' + String(d.campaign.name).replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.xlsx';
+      await downloads.save({ filename: fname, data: new Blob([buf]) });
+    } catch (e) {
+      busy(false);
+      if (e && e.code === 'declined') return;
+      toast(e && e.code ? 'The download didn\'t go through. Try again.' : ((e && e.message) || 'The download didn\'t go through.'), true);
+    }
+  }
+
+  /* ---------------- clicks ---------------- */
+  document.addEventListener('click', async (e) => {
+    const t = e.target;
+    if (!t.closest('.who')) $('#menu').classList.remove('open');
+    if (t.closest('#dlgScrim')) return;
+
+    const tab = t.closest('#nav button');
+    if (tab) {
+      if (tab.dataset.tab === 'home') go(null);
+      else if (S.cid) { S.tab = tab.dataset.tab; render(); }
+      return;
+    }
+    if (t.closest('#newCampaign') || t.closest('#newCampaign2')) { newCampaign(); return; }
+    if (t.closest('#toggleArchived')) { S.showArchived = !S.showArchived; render(); return; }
+    const ac = t.closest('[data-archive-campaign]');
+    if (ac) { archiveCampaign(ac.dataset.archiveCampaign); return; }
+    const rc = t.closest('[data-restore-campaign]');
+    if (rc) { restoreCampaign(rc.dataset.restoreCampaign); return; }
+    if (t.closest('[data-export]') || t.closest('#sheetBtn')) { exportXlsx(); return; }
+
+    const f = t.closest('[data-filter]');
+    if (f) { S.filter = f.dataset.filter; render(); return; }
+    const o = t.closest('[data-open]');
+    if (o) { const id = o.dataset.open; S.open.has(id) ? S.open.delete(id) : S.open.add(id); render(); return; }
+
+    if (t.closest('#uploadBtn') || t.closest('#uploadBtn2')) { openUpload(); return; }
+    if (t.closest('#toggleExcluded')) { S.showExcluded = !S.showExcluded; render(); return; }
+    if (t.id === 'campName') { rename(); return; }
+
+    const ex = t.closest('[data-exclude]');
+    if (ex) {
+      const ok = await ask({ title: 'Remove this build?', text: 'It moves to “Removed by the team” at the bottom of the tracker, where anyone can restore it.', ok: 'Remove' });
+      if (ok) patch(ex.dataset.exclude, { status: 'Excluded' });
+      return;
+    }
+    const rs = t.closest('[data-restore]');
+    if (rs) { patch(rs.dataset.restore, { status: 'Active' }); return; }
+    const rr = t.closest('[data-reset]');
+    if (rr) { patch(rr.dataset.reset, { edits: [] }); return; }
+
+    const ed = t.closest('[data-edit]');
+    if (ed && !ro() && !ed.querySelector('input,textarea,select')) startEdit(ed);
+  });
+
+  document.addEventListener('change', async (e) => {
+    const t = e.target;
+    if (t.dataset.check) {
+      if (ro()) return;
+      const val = t.checked;
+      patch(t.dataset.id, { checks: { [t.dataset.check]: { v: val, by: Store.me() || '', at: Date.now() } } });
+      return;
+    }
+    if (t.dataset.variant !== undefined && !t.closest('#reviewScrim')) {
+      const u = S.data.units.find(x => x.id === t.dataset.variant);
+      if (t.value === 'delete') {
+        const ok = await ask({ title: 'Delete this placement?', text: 'It comes off the plan entirely. A new upload will bring it back if it\'s still in the documents.', ok: 'Delete' });
+        if (ok) deleteUnit(t.dataset.variant);
+        else t.value = u ? u.variant || '' : '';
+      } else {
+        setVariant(t.dataset.variant, t.value);
+      }
+    }
+  });
+
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'search') {
+      S.q = e.target.value;
+      const pos = e.target.selectionStart;
+      render();
+      const s = $('#search');
+      if (s) { s.focus(); s.setSelectionRange(pos, pos); }
+    }
+  });
+
+  document.addEventListener('focusout', (e) => {
+    const t = e.target;
+    if (t.dataset && t.dataset.notes !== undefined && !ro()) {
+      const b = buildByKey(t.dataset.notes);
+      if (b && b.notes !== t.value) {
+        patch(b.key, { notes: t.value }).then(() => toast('Note saved.'));
+      }
+    }
+  });
+
+  function startEdit(span) {
+    const key = span.dataset.id, field = span.dataset.edit;
+    const b = buildByKey(key);
+    if (!b) return;
+    const cur = b[field] || '';
+    let input;
+    if (field === 'cta') {
+      input = document.createElement('select');
+      ['', 'Yes', 'No'].forEach(v => { const op = document.createElement('option'); op.value = v; op.textContent = v || '?'; if (v === cur) op.selected = true; input.appendChild(op); });
+    } else if (field === 'creative_guidelines') {
+      input = document.createElement('textarea'); input.rows = 5; input.style.width = '320px'; input.value = cur;
+    } else {
+      input = document.createElement('input'); input.value = cur; input.style.width = '120px';
+    }
+    input.setAttribute('aria-label', field.replace('_', ' '));
+    Object.assign(input.style, { background: 'var(--field)', border: '1px solid var(--pink)', borderRadius: '5px', padding: '4px 6px' });
+    span.innerHTML = ''; span.appendChild(input); input.focus();
+    let done = false;
+    const save = () => {
+      if (done) return; done = true;
+      const v = input.value.trim();
+      if (v === String(cur).trim()) { render(); return; }
+      const edits = currentEdits(key).filter(x => x.f !== field);
+      edits.push({ f: field, v: v });
+      patch(key, { edits: edits }).then(() => toast('Saved. This value stays when a new plan is uploaded.'));
+    };
+    input.addEventListener('blur', save);
+    input.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter' && field !== 'creative_guidelines') { ev.preventDefault(); input.blur(); }
+      if (ev.key === 'Escape') { done = true; render(); }
+    });
+    if (field === 'cta') input.addEventListener('change', () => input.blur());
+  }
+
+  /* ---------------- menu ---------------- */
+  $('#whoBtn').addEventListener('click', () => { if (S.data && S.tab !== 'home') $('#menu').classList.toggle('open'); });
+  $('#mRename').addEventListener('click', () => { $('#menu').classList.remove('open'); rename(); });
+  $('#mXlsx').addEventListener('click', exportXlsx);
+  $('#mLink').addEventListener('click', copyLink);
+  $('#mArchive').addEventListener('click', () => {
+    $('#menu').classList.remove('open');
+    if (S.data.campaign.status === 'Archived') restoreCampaign(S.cid); else archiveCampaign(S.cid);
+  });
+
+  /* ---------------- upload ---------------- */
+  function openUpload() {
+    S.pending = []; S.removeIds = new Set();
+    renderUpload();
+    $('#uploadScrim').classList.add('open');
+  }
+  function renderUpload() {
+    $('#pendingList').innerHTML = S.pending.map((p, i) => `<li><span class="kind">${esc(p.kind || '…')}</span>
+      <span class="nm" title="${esc(p.name)}">${esc(p.name)}${p.note ? `<br><span class="warn" style="font-size:12px">${esc(p.note)}</span>` : ''}</span>
+      <span class="muted" style="font-size:12px">${p.state === 'reading' ? esc(p.step || 'Reading…') : p.state === 'error' ? '<span class="warn">Couldn\'t read</span>' : 'Ready'}</span>
+      <button class="x" data-unpend="${i}" title="Remove" aria-label="Remove ${esc(p.name)}">✕</button></li>`).join('');
+    const existing = S.data.sources.filter(s => s.status === 'Active');
+    $('#existingWrap').style.display = existing.length ? '' : 'none';
+    $('#existingList').innerHTML = existing.map(s => {
+      const rm = S.removeIds.has(s.id);
+      return `<li class="${rm ? 'removed' : ''}"><span class="kind">${esc(s.kind)}</span><span class="nm">${esc(s.name)}</span>
+        <button class="btn sm" data-toggle-src="${esc(s.id)}">${rm ? 'Keep' : 'Remove'}</button></li>`;
+    }).join('');
+    const reading = S.pending.some(p => p.state === 'reading');
+    const ready = S.pending.filter(p => p.state === 'ready').length;
+    const kept = existing.filter(s => !S.removeIds.has(s.id)).length;
+    $('#upRead').disabled = reading || (ready + kept) === 0;
+    $('#upRead').textContent = reading ? 'Reading files…' : 'Read documents';
+  }
+
+  function addFiles(files) {
+    [...files].forEach(file => {
+      const item = { name: file.name, file: file, state: 'reading', kind: Extract.kindFor(file.name), step: 'Reading…' };
+      S.pending.push(item);
+      renderUpload();
+      Extract.read(file, (msg) => { item.step = msg; renderUpload(); })
+        .then(r => { Object.assign(item, r, { state: 'ready' }); })
+        .catch(err => { item.state = 'error'; toast(err.message || String(err), true); })
+        .finally(renderUpload);
+    });
+  }
+
+  $('#fileIn').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
+  const drop = $('#drop');
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+
+  $('#uploadScrim').addEventListener('click', e => {
+    const un = e.target.closest('[data-unpend]');
+    if (un) { S.pending.splice(Number(un.dataset.unpend), 1); renderUpload(); }
+    const tg = e.target.closest('[data-toggle-src]');
+    if (tg) { const id = tg.dataset.toggleSrc; S.removeIds.has(id) ? S.removeIds.delete(id) : S.removeIds.add(id); renderUpload(); }
+  });
+
+  $('#upCancel').addEventListener('click', () => {
+    S.pending = [];
+    $('#uploadScrim').classList.remove('open');
+  });
+
+  $('#upRead').addEventListener('click', async () => {
+    const kept = S.data.sources.filter(s => s.status === 'Active' && !S.removeIds.has(s.id));
+    const fresh = S.pending.filter(p => p.state === 'ready');
+    const n = kept.length + fresh.length;
+    S.ctl = new AbortController();
+    busy(true, `Claude is reading ${n} document${n === 1 ? '' : 's'}…<br><span class="muted" style="font-size:13px">This usually takes one to three minutes. Keep this tab open.</span><br><button class="btn sm" id="busyStop" style="margin-top:10px">Stop</button>`);
+    try {
+      const docs = [];
+      for (const s of kept) {
+        docs.push({ name: s.name, text: s.text || '', images: s.image_ids && s.image_ids.length ? await Store.loadImages(S.cid, s.image_ids) : [] });
+      }
+      fresh.forEach(p => docs.push({ name: p.name, text: p.text || '', images: p.images || [] }));
+      const r = await Reader.read(docs, { signal: S.ctl.signal });
+      const units = HWH.carryVariants(r.units.map(u => {
+        const o = {};
+        PLAN_FIELDS.forEach(f => { o[f] = u[f] == null ? '' : String(u[f]); });
+        o.source = u.source_files || '';
+        o.id = newId() + Math.random().toString(36).slice(2, 5);
+        o.variant = '';
+        return o;
+      }), S.data.units);
+      busy(false);
+      S.review = { units: units, notes: r.notes, warnings: r.warnings, docNames: docs.map(x => x.name), removeIds: [...S.removeIds], fresh: fresh };
+      $('#uploadScrim').classList.remove('open');
+      renderReview();
+      $('#reviewScrim').classList.add('open');
+    } catch (err) {
+      busy(false);
+      if (!err.cancelled) toast(err.message || String(err), true);
+    }
+  });
+  document.addEventListener('click', e => { if (e.target.id === 'busyStop' && S.ctl) S.ctl.abort(); });
+
+  /* ---------------- review ---------------- */
+  function unitRow(u) {
+    const inp = (k, cls) => `<input class="${cls || ''}" data-ru="${esc(u.id)}" data-rf="${k}" value="${esc(u[k])}" aria-label="${k.replace('_', ' ')}">`;
+    const sel = (k, opts) => `<select data-ru="${esc(u.id)}" data-rf="${k}" aria-label="${k.replace('_', ' ')}">${opts.map(o => `<option ${o === u[k] ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
+    return `<tr><td><b>${esc(u.publisher)}</b><div class="muted" style="font-size:12px">${esc(u.placement)}</div></td>
+      <td>${inp('dimensions', 'w')}</td><td>${sel('media_type', ['Static', 'Video'])}</td><td>${inp('length', 's')}</td>
+      <td>${sel('build_type', ['image', 'html5', 'video', 'other'])}</td><td>${inp('max_weight', 's')}</td>
+      <td style="font-size:12px">${esc(u.file_format)}</td>
+      <td>${variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`)}</td>
+      <td class="muted" style="font-size:12px;max-width:220px">${esc(u.note)}</td></tr>`;
+  }
+  const UNIT_HEAD = `<thead><tr><th>Publisher / placement</th><th>Dimensions</th><th>Type</th><th>Length</th><th>Build type</th><th>Weight</th><th>Formats</th><th>Build</th><th>Parser note</th></tr></thead>`;
+
+  function renderReview() {
+    const r = S.review;
+    const groups = HWH.groupUnits(r.units);
+    const current = S.data.builds.map(b => Object.assign({}, b));
+    const diff = HWH.diffBuilds(current, groups);
+    const byId = Object.fromEntries(r.units.map(u => [u.id, u]));
+    const merged = groups.filter(g => g.unit_count > 1);
+    const single = groups.filter(g => g.unit_count === 1);
+    const attention = single.filter(g => g.flags || g.parser_notes);
+    const plain = single.filter(g => !(g.flags || g.parser_notes));
+
+    $('#reviewLede').textContent = `Read ${r.docNames.length} document${r.docNames.length === 1 ? '' : 's'}: found ${r.units.length} placements, which come to ${groups.length} builds. Nothing is saved until you click Save.`;
+
+    let h = '';
+    if (r.notes) h += `<div class="note"><b>From Claude:</b> ${esc(r.notes)}</div>`;
+    if (r.warnings && r.warnings.length) h += `<div class="note" style="border-color:var(--amber)">${esc(r.warnings.join('\n'))}</div>`;
+    if (S.data.builds.length) {
+      h += `<div class="pills"><span><b>${diff.added.length}</b> new builds</span><span><b>${diff.kept.length}</b> already on the tracker (progress kept)</span>
+        <span><b>${diff.gone.length}</b> no longer on the plan</span></div>`;
+      if (diff.gone.length) {
+        h += `<p class="muted" style="font-size:13px;margin-top:-8px">Builds that dropped off: ${diff.gone.map(b => esc(b.ad_unit_size + ' ' + b.media_type + (b.length ? ' ' + b.length : ''))).join(', ')}. Builds with ticked boxes or notes are kept and marked “No longer on the plan”. The rest are removed.</p>`;
+      }
+    }
+
+    const groupCard = (g) => `<div class="group"><div class="group-h"><span class="t">${esc(g.label)}</span>
+        <span class="d">${g.unit_count} placement${g.unit_count === 1 ? '' : 's'} → 1 build${g.max_weight ? ' · ' + esc(g.max_weight) + ' max' : ''}${g.file_format ? ' · ' + esc(g.file_format) : ''}${g.cta === 'Yes' ? ' · CTA' : ''}</span></div>
+        ${g.flags ? `<div class="flags">${esc(g.flags)}</div>` : ''}
+        ${g.merge_notes ? `<div class="flags" style="color:var(--muted)">${esc(g.merge_notes)}</div>` : ''}
+        <div style="overflow-x:auto"><table class="sub">${UNIT_HEAD}<tbody>${g.unit_ids.map(id => unitRow(byId[id])).join('')}</tbody></table></div></div>`;
+
+    if (merged.length) {
+      h += `<div class="section-h">Merged builds · ${merged.length}</div>
+        <p class="muted" style="font-size:13px;margin:-4px 0 10px">These placements share dimensions, media type, length and file type, so each group is built once to the strictest spec. If a placement needs its own version, set its Build to “Separate build”.</p>`;
+      h += merged.map(groupCard).join('');
+    }
+    if (attention.length) {
+      h += `<div class="section-h">Needs a look · ${attention.length}</div>
+        <p class="muted" style="font-size:13px;margin:-4px 0 10px">Claude was unsure about these, or key specs are missing. Fix them here if you can; the build list updates as you go.</p>`;
+      h += attention.map(groupCard).join('');
+    }
+    if (plain.length) {
+      h += `<div class="section-h">Single-placement builds · ${plain.length}</div>`;
+      h += `<div style="overflow-x:auto"><table class="sub">${UNIT_HEAD}<tbody>${plain.map(g => unitRow(byId[g.unit_ids[0]])).join('')}</tbody></table></div>`;
+    }
+    if (!groups.length) h += `<div class="empty"><h2>No ad units found</h2><p>Claude didn't find any placements in these documents. Go back and check the uploads.</p></div>`;
+
+    const scroller = $('#reviewScrim');
+    const top = scroller.scrollTop;
+    $('#reviewBody').innerHTML = h;
+    scroller.scrollTop = top;
+    $('#rvSave').disabled = !groups.length;
+  }
+
+  $('#reviewBody').addEventListener('change', async e => {
+    const t = e.target;
+    if (!t.dataset.ru) return;
+    const u = S.review.units.find(x => x.id === t.dataset.ru);
+    if (!u) return;
+    if (t.dataset.rf === 'variant' && t.value === 'delete') {
+      const ok = await ask({ title: 'Remove this placement?', text: `${u.publisher} · ${u.placement}`, ok: 'Remove' });
+      if (ok) S.review.units = S.review.units.filter(x => x.id !== u.id);
+      else { t.value = u.variant || ''; return; }
+    } else {
+      u[t.dataset.rf] = t.value;
+    }
+    renderReview();
+  });
+
+  $('#rvBack').addEventListener('click', () => {
+    $('#reviewScrim').classList.remove('open');
+    $('#uploadScrim').classList.add('open');
+    renderUpload();
+  });
+
+  $('#rvSave').addEventListener('click', async () => {
+    const r = S.review;
+    busy(true, 'Saving to the tracker…');
+    const before = new Set(S.data.builds.map(b => b.key));
+    try {
+      for (const p of r.fresh) {
+        busy(true, 'Saving ' + esc(p.name) + '…');
+        const assetId = await Store.uploadOriginal(p.file);
+        await Store.addSource(S.cid, { name: p.name, kind: p.kind, text: p.text, images: p.images, note: p.note, asset_id: assetId, status: 'Active' });
+      }
+      for (const id of r.removeIds) await Store.setSourceStatus(S.cid, id, 'Removed');
+      busy(true, 'Saving the plan…');
+      const saved = await savePlanUnits(r.units, true);
+
+      // Tidy: progress records for builds that left the plan and that nobody touched.
+      const keys = new Set(HWH.groupUnits(saved).map(g => Store.keyFor(g.build_id)));
+      for (const [key, st] of Object.entries(S.raw.builds)) {
+        if (!keys.has(key) && !hasProgress(st) && st.status !== 'Excluded') await Store.deleteBuild(S.cid, key).catch(() => {});
+      }
+      busy(false);
+      $('#reviewScrim').classList.remove('open');
+      S.pending = []; S.review = null; S.tab = 'tracker';
+      syncCounts();
+      setTimeout(() => {
+        const live = S.data ? S.data.builds.filter(isLive) : [];
+        const added = live.filter(b => !before.has(b.key)).length;
+        toast(`Saved: ${live.length} builds (${added} new).`);
+      }, 300);
+      render();
+    } catch (e) { fail(e); }
+  });
+
+  /* ---------------- start ---------------- */
+  window.addEventListener('hashchange', fromHash);
+  render();
+  (async () => {
+    const r = await Store.init().catch(() => ({ ok: false }));
+    S.started = true;
+    if (!r.ok) { S.dbMissing = true; fromHash(); return; }
+    S.canWrite = r.canWrite;
+    Store.myName().then(n => { S.myName = n; renderHeader(); });
+    Store.watchCampaigns(
+      (list) => { S.campaigns = list; S.stale = false; S.campaignsErr = ''; scheduleRender(); },
+      () => { S.stale = true; scheduleRender(); },
+      (e) => { S.campaignsErr = e.message; scheduleRender(); });
+    fromHash();
+  })();
+}

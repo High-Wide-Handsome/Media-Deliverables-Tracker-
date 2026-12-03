@@ -1,52 +1,68 @@
 # HWH Media Tracker
 
-Upload a media plan and spec sheets. The tracker uses Claude to read them, merges duplicate units into the fewest builds, and gives the team one place to tick off HWH review, Brand review, Brand approved and Delivered.
+Upload a media plan and spec sheets. Claude reads them, merges duplicate units into the fewest builds, and gives the team one place to tick off **HWH review**, **Brand review**, **Brand approved** and **Delivered**.
 
-## Setup (about 15 minutes, once)
+**Open the tracker:** <https://claude.ai/artifact/PX5ycPKF98fMVvuVPiEGss>
 
-Do this signed in with the HWH Google account that should **own** the app and its files. Use a shared or admin account if you have one, not a personal one. The app runs as this account.
+The app runs entirely on Claude. There is no Google Apps Script, no server to maintain and no API key. This GitHub repo is the master copy of the code.
 
-1. Go to <https://script.google.com> → **New project**. Name it `HWH Media Tracker`.
-2. **Project Settings** (gear icon) → tick **Show "appsscript.json" manifest file in editor**. Set the time zone if HWH isn't on Pacific time.
-3. Create the files and paste in the contents of this folder:
-   - `Code.gs`: paste into the default `Code.gs`
-   - `Shared.gs`: **+** → Script → name it `Shared`
-   - `Index.html`: **+** → HTML → name it `Index`
-   - `appsscript.json`: replace its contents
-4. **Project Settings → Script properties → Add script property**
-   - `ANTHROPIC_API_KEY`: your key from console.anthropic.com
-   - `ROOT_FOLDER_ID` (optional): the ID of an HWH shared-drive folder for campaign files. Without it, the app makes a `HWH Media Tracker` folder in the owner's My Drive.
-5. In the editor, choose the function `setup` and click **Run**. This creates the campaign list (`HWH Media Tracker — Campaigns`) in the root folder. Approve the permissions: Drive, Sheets, Docs, and connecting to an external service (the Claude API).
-6. **Deploy → New deployment → Web app**
-   - Execute as: **Me**
-   - Who has access: **Anyone within HWH**
-   - Copy the URL and share it with the team.
+## Giving the team access
 
-After editing code later, use **Deploy → Manage deployments → Edit → Version: New version** so the URL stays the same.
+The tracker is private to its owner until shared. To open it to HWH:
+
+1. Open the tracker link above.
+2. **Share** → give the HWH organization (or named people) **Contributor** access.
+   - **Contributor:** can create campaigns, upload documents, tick boxes, edit and leave notes.
+   - **Viewer:** can look but not change anything.
+   - **Editor:** can also republish the app.
+
+Everyone signs in with their own Claude account, so the tracker records who ticked each box.
+
+## How to use it
+
+1. **New campaign.** On the Campaigns screen, choose **+ New campaign** and name it.
+2. **Upload.** Add the media plan and spec sheets: PDF, Excel, CSV, Word (.docx) or screenshots. For a Google Sheet, use *File → Download → Microsoft Excel* and upload that file.
+3. **Read.** Choose **Read documents**. The first time, Claude asks you to allow it to read for this page. Reading usually takes one to three minutes.
+4. **Review.** Check the proposed builds before anything is saved. Merged groups show which placements were combined and which weight limit won. Set a placement to **Separate build** if it needs its own version, or fix a dimension, length or weight in place.
+5. **Save**, then track. Tick the four checkboxes as work moves along. Click ratio, weight, format, guidelines or CTA on the Tracker to correct them. A pink dot marks edited values.
+6. **Download Excel** gives a workbook with three tabs (Builds, Full Media Plan, Sources) to send to the brand or keep on file.
 
 ## How it works
 
-- **Upload.** Add any mix of PDF, Excel, CSV, Word, screenshots or Google Sheet links. Every upload re-reads *all* the campaign's current documents together. That's how a spec PDF gets matched to the plan rows it describes. Remove an old document when a new one replaces it.
-- **Review.** Before anything is saved, you see the proposed builds. Merged groups show which placements were combined and which weight limit won. Set a placement to **Separate build** if it needs its own version.
-- **Merge rule.** Placements become one build when dimensions, media type, video length and file type (image / HTML5 / video) all match. The smallest weight limit wins, guidelines are combined, and CTA is Yes if any placement needs one. Copy limits never split a build. The rule lives in `Shared.gs`.
-- **Progress survives new plans.** A build's ID is its merge key, so re-uploading a revised plan keeps every checkbox, note and dashboard edit for builds that still exist. Builds that drop off the plan stay under "No longer on the plan" if anyone ticked a box or wrote a note. Otherwise they're removed.
-- **Google Sheet.** Each campaign has one sheet with four tabs:
-  - **Builds:** the tracker
-  - **Full Media Plan:** every unit, with all 12 spec columns plus placement, source and build ID
-  - **Sources:** the documents read
-  - **Plan History:** earlier plan versions
+- **Reading.** Claude can only receive text and images from a hosted page. So the page first pulls the text out of each document in your browser: PDFs page by page, spreadsheets tab by tab (hidden tabs are skipped) and Word files with their tables intact. Scanned PDF pages and screenshots are sent as images. Every upload re-reads *all* the campaign's current documents together, which is how a spec PDF gets matched to the plan rows it describes. Remove an old document when a new one replaces it.
+- **Merge rule.** Placements become one build when dimensions, media type, video length and file type (image / HTML5 / video) all match. The smallest weight limit wins, guidelines are combined, and CTA is Yes if any placement needs one. Copy limits never split a build. The rule lives in `merge.js`.
+- **Progress survives new plans.** A build is identified by its merge key, so re-uploading a revised plan keeps every checkbox, note and tracker edit for builds that still exist. Builds that drop off the plan stay under **No longer on the plan** if anyone ticked a box or wrote a note. Otherwise they're removed.
+- **Live for everyone.** Campaigns, checkboxes and notes are saved in the tracker's own shared storage on Claude. When one person ticks a box, everyone else sees it straight away.
+- **Archive.** Archiving moves a finished campaign to the collapsed Archived list and makes it read-only. Nothing is deleted, and anyone with Contributor access can restore it.
+- **Links.** Each campaign has its own link (**menu → Copy link to this campaign**).
 
-  The sheet is shared as editable with anyone at HWH who has the link, if your Workspace admin allows it.
-- **Editing.** On the Tracker, click ratio, weight, format, guidelines or CTA to change it. Those edits are kept across uploads; a pink dot marks them. Fixes made in the **Full Media Plan** tab apply after **menu → Rebuild from Google Sheet**, but the next upload overwrites them.
-- **Campaigns.** Anyone at HWH can start a campaign from the home screen with **+ New campaign**. Each one gets its own Drive folder, Google Sheet and tracker, and the home screen shows progress for all of them. Creating a campaign with the same name as a live one asks before making a duplicate.
-- **Links.** Every campaign has its own link (**menu → Copy link to this campaign**). Open it to go straight to that tracker.
-- **Archive.** Archiving moves a finished campaign to the collapsed Archived list and makes it read-only. Nothing is deleted, and anyone can restore it. The campaign list is also a Google Sheet in the root folder; it's the app's index, so don't delete rows from it by hand.
+## Cost
 
-## Things to know
+Reading documents uses the Claude account of the person who clicks **Read documents**, the same way a chat message does. It draws on that person's normal Claude usage, with no separate bill or key. Ticking boxes, editing and downloading use no Claude usage. Re-uploads re-read every document, so each read costs about the same.
 
-- **Not tested against live Google or Claude.** The merge logic and the interface were tested locally with sample data. The Drive, Sheets and Claude calls were checked for syntax only, so run a real plan through it before the team relies on it.
-- **Timeouts.** Apps Script stops any request after 6 minutes. A very large campaign (hundreds of placements, or long spec PDFs) could hit that limit or the 64k-token output cap. You'll get an error message, not wrong data.
-- **Cost.** Uses `claude-opus-5-5` ($4 / $20 per million input / output tokens). A typical upload costs roughly $0.10–$1 depending on PDF length. Re-uploads re-read every document, so they cost about the same each time. This is an estimate, not a measurement.
-- **Refusal fallback.** Requests include the API's server-side fallback (`fallbacks: "default"`). If a safety check wrongly declines a media plan, another model finishes the read. Remove those two lines in `callClaude_` if you don't want it.
-- **Google Sheet links** must be shared with the account that owns the app.
-- **Spec-only uploads.** If you upload only spec sheets with no media plan, Claude lists every unit in the specs, not just what's been bought.
+## Limits to know
+
+- **About 250,000 characters per read.** That's the most text Claude takes in one go from a page, roughly 100 pages of dense specs. If a campaign's documents are longer, the app says so before sending. Remove an outdated document or split a long spec PDF.
+- **Scanned pages.** Up to 12 scanned pages per PDF are read as images. Text-based PDFs have no page limit beyond the character limit.
+- **Very large plans.** A plan with several hundred placements may not fit in one answer. The app then asks you to read the plan and specs in smaller batches.
+- **Old formats.** Old Word `.doc` files can't be read. Save them as `.docx` or PDF.
+- **Not yet run against a real plan.** The full flow was tested with sample documents and stand-ins for Claude and the storage. Run a real campaign through it before the team relies on it.
+
+## The code
+
+| File | What it does |
+|---|---|
+| `index.html` | The page layout: header, screens, upload and review dialogs |
+| `styles.css` | HWH colors and type (Space Grotesk, pink `#e335c7`, warm grays) |
+| `app.js` | Screens and everything the team clicks |
+| `store.js` | Shared storage: campaigns, plan, team progress, documents |
+| `reader.js` | The instructions Claude follows to turn documents into ad units |
+| `extract.js` | Turns PDF, Excel, Word and images into text/images in the browser |
+| `merge.js` | The merge rule that groups ad units into builds |
+| `lib/` | PDF and Word reading libraries (pdf.js, Apache-2.0; mammoth, BSD-2-Clause). SheetJS (Apache-2.0) for Excel loads from cdnjs. |
+
+### Changing the app
+
+Edit the code here in GitHub, then republish it to the tracker link above. The easiest way is to ask Claude in the **Media Deliverables Tracking App (MDT)** project: *"Pull the latest from GitHub and republish the tracker."* Republishing keeps all saved campaigns and progress.
+
+Earlier versions of this app ran on Google Apps Script. That code is still in this repo's history (commit `52ef054`) if it's ever needed.

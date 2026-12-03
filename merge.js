@@ -1,9 +1,8 @@
 /**
- * Merge logic shared by the server and the browser.
+ * Merge logic: turns the extracted ad units into the fewest builds.
  *
- * The server uses the global HWH below. The browser gets the same code via
- * sharedSource() in Code.gs, so the review screen and the saved tracker can
- * never disagree about which units merge into which build.
+ * Both the review screen and the saved tracker group units with this one
+ * function, so they can never disagree about which units merge into which build.
  *
  * Merge rule (agreed with HWH): units become ONE build when all four match —
  *   dimensions · media type · video length · file type (image / html5 / video).

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HWH Media Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="is-home">
+
+<header class="top">
+  <div class="mark">High Wide<br>&amp; Handsome</div>
+  <nav class="nav" id="nav">
+    <button data-tab="home">Campaigns</button>
+    <button data-tab="tracker" class="ctab">Tracker</button>
+    <button data-tab="plan" class="ctab">Full media plan</button>
+    <button data-tab="sources" class="ctab">Documents</button>
+  </nav>
+  <div class="spacer"></div>
+  <button class="btn pink pill" id="sheetBtn">Download Excel</button>
+  <div class="who">
+    <button id="whoBtn"><span id="who">…</span> ▾</button>
+    <div class="menu" id="menu">
+      <button id="mLink">Copy link to this campaign</button>
+      <button id="mRename">Rename campaign</button>
+      <button id="mXlsx">Download Excel (.xlsx)</button>
+      <button id="mArchive">Archive this campaign</button>
+    </div>
+  </div>
+</header>
+
+<main id="main"><div class="empty"><div class="spin" style="margin:0 auto"></div><p>Loading campaigns…</p></div></main>
+
+<!-- Upload -->
+<div class="scrim" id="uploadScrim">
+  <div class="modal" role="dialog" aria-labelledby="upTitle">
+    <h2 id="upTitle">Upload media plan &amp; specs</h2>
+    <p class="lede">Add the media plan and any spec sheets, in any mix of formats. Claude reads them together, so specs get matched to the plan.</p>
+    <label class="drop" id="drop">
+      <input type="file" id="fileIn" multiple hidden accept=".pdf,.xlsx,.xls,.xlsm,.ods,.csv,.tsv,.docx,.txt,.md,.png,.jpg,.jpeg,.gif,.webp">
+      <strong>Drop files here</strong> or click to choose<br>
+      <span style="font-size:12px">PDF · Excel · CSV · Word (.docx) · screenshots</span>
+    </label>
+    <p class="muted" style="font-size:12px;margin:8px 0 0">Google Sheet? Use File → Download → Microsoft Excel, then upload the file here.</p>
+    <ul class="doclist" id="pendingList"></ul>
+
+    <div id="existingWrap">
+      <div class="section-h" style="margin-top:22px">Already on this campaign</div>
+      <p class="muted" style="margin:-4px 0 8px;font-size:13px">These are read again along with your new files. Remove any that a new file replaces, such as an old version of the plan.</p>
+      <ul class="doclist" id="existingList"></ul>
+    </div>
+
+    <div class="foot">
+      <button class="btn ghost" id="upCancel">Cancel</button>
+      <button class="btn pink" id="upRead">Read documents</button>
+    </div>
+  </div>
+</div>
+
+<!-- Review -->
+<div class="scrim" id="reviewScrim">
+  <div class="modal wide" role="dialog" aria-labelledby="rvTitle">
+    <h2 id="rvTitle">Check the builds before saving</h2>
+    <p class="lede" id="reviewLede"></p>
+    <div id="reviewBody"></div>
+    <div class="foot">
+      <button class="btn ghost" id="rvBack">Back</button>
+      <button class="btn pink" id="rvSave">Save to tracker</button>
+    </div>
+  </div>
+</div>
+
+<!-- Prompt / confirm (the page can't use the browser's own dialogs) -->
+<div class="scrim" id="dlgScrim" style="z-index:65">
+  <form class="modal dialog" id="dlg" role="dialog" aria-labelledby="dlgTitle">
+    <h2 id="dlgTitle"></h2>
+    <p id="dlgText"></p>
+    <div id="dlgField"></div>
+    <div class="foot">
+      <button type="button" class="btn ghost" id="dlgCancel">Cancel</button>
+      <button type="submit" class="btn pink" id="dlgOk">OK</button>
+    </div>
+  </form>
+</div>
+
+<div class="busy" id="busy"><div class="spin"></div><div id="busyMsg">Working…</div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="merge.js"></script>
+<script src="extract.js"></script>
+<script src="reader.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
