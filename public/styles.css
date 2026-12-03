@@ -225,3 +225,8 @@
 
   /* Tracker: creative guidelines a size smaller, tighter leading */
   .gl.full { font-size: 11.5px; line-height: 1.3; }
+
+  /* HWH logo (img/hwh-logo.png) */
+  .mark-link { display: block; flex: none; line-height: 0; }
+  .mark-img { display: block; height: 34px; width: auto; }
+  @media (max-width: 900px) { .mark-img { height: 28px; } }
