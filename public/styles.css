@@ -222,3 +222,6 @@
   .stat .v { margin-top: 1px; line-height: 1.15; }
   .stat .bar { margin-top: 5px; }
   .summary { margin-bottom: 16px; }
+
+  /* Tracker: creative guidelines a size smaller, tighter leading */
+  .gl.full { font-size: 11.5px; line-height: 1.3; }
