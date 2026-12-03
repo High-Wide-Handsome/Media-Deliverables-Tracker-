@@ -288,7 +288,7 @@
   function buildTable(list, mode) {
     if (!list.length) return `<div class="tablewrap"><div class="empty" style="padding:36px">Nothing matches this filter.</div></div>`;
     let h = `<div class="tablewrap"><table><thead><tr>
-      <th>Ad unit size</th><th>Media type</th><th>Length</th><th>Dimensions</th><th>Ratio</th><th>Max weight</th><th>Deliver as</th><th>Creative guidelines</th><th class="c">CTA</th>
+      <th>Ad unit size</th><th>Media type</th><th>Length</th><th>Ratio</th><th>Dimensions</th><th>Max weight</th><th>Deliver as</th><th>Creative guidelines</th><th class="c">CTA</th>
       ${TRACK.map(t => `<th class="c">${t[1].replace(' ', '<br>')}</th>`).join('')}<th></th></tr></thead><tbody>`;
     list.forEach(b => {
       const ed = editedSet(b);
@@ -308,8 +308,8 @@
         </div></div></td>
         <td class="val">${esc(b.media_type)}</td>
         <td class="val">${esc(b.length) || dash}</td>
-        <td class="val">${esc(b.dimensions) || dash}</td>
         <td class="val">${cell('ratio')}</td>
+        <td class="val">${esc(b.dimensions) || dash}</td>
         <td class="val">${cell('max_weight')}</td>
         <td>${deliverCell(b, cell)}</td>
         <td>${cell('creative_guidelines', '', b.creative_guidelines ? `<div class="gl full">${esc(b.creative_guidelines)}</div>` : dash)}</td>
@@ -378,7 +378,7 @@
 
   /* ---------------- full plan + documents ---------------- */
   const PLAN_VIEW = [['publisher', 'Publisher'], ['ad_unit_size', 'Size'], ['media_type', 'Media type'], ['length', 'Length'], ['platform', 'Platform'],
-    ['dimensions', 'Dimensions'], ['ratio', 'Ratio'], ['max_weight', 'Max weight'], ['file_format', 'Format'], ['creative_guidelines', 'Creative guidelines'],
+    ['ratio', 'Ratio'], ['dimensions', 'Dimensions'], ['max_weight', 'Max weight'], ['file_format', 'Format'], ['creative_guidelines', 'Creative guidelines'],
     ['cta', 'CTA'], ['other_info', 'Other info'], ['placement', 'Placement'], ['source', 'Source']];
 
   function renderPlan() {
@@ -617,18 +617,18 @@
     const yes = (v) => v ? 'Yes' : '';
     return [
       { title: 'Builds',
-        head: ['Ad unit size', 'Media type', 'Length', 'Dimensions', 'Ratio', 'Max weight', 'Deliver as', 'File format', 'Creative guidelines', 'CTA',
+        head: ['Ad unit size', 'Media type', 'Length', 'Ratio', 'Dimensions', 'Max weight', 'Deliver as', 'File format', 'Creative guidelines', 'CTA',
           'HWH review', 'Brand review', 'Brand approved', 'Delivered', 'Status', 'Publishers', 'Platforms', 'Placements', 'Check',
           'Merge notes', 'Team notes', 'Other info', 'HWH review by', 'Brand review by', 'Brand approved by', 'Delivered by', 'Edited on tracker'],
-        rows: d.builds.map(b => [b.ad_unit_size, b.media_type, b.length, b.dimensions, b.ratio, b.max_weight, b.deliver_format, b.file_format, b.creative_guidelines, b.cta,
+        rows: d.builds.map(b => [b.ad_unit_size, b.media_type, b.length, b.ratio, b.dimensions, b.max_weight, b.deliver_format, b.file_format, b.creative_guidelines, b.cta,
           yes(b.hwh_review), yes(b.brand_review), yes(b.brand_approved), yes(b.delivered), b.status, b.publishers, b.platforms, Number(b.unit_count) || 0,
           b.flags, b.merge_notes, b.notes, b.other_info,
           ...TRACK.map(t => b[t[0] + '_by'] ? name(b[t[0] + '_by']) + ' · ' + fmt(b[t[0] + '_at']) : ''), b.edited_fields]),
         widths: [14, 14, 8, 12, 10, 11, 11, 16, 50, 8, 10, 10, 10, 10, 11, 30, 20, 10, 40, 40, 40, 40, 24, 24, 24, 24, 20] },
       { title: 'Full Media Plan',
-        head: ['Publisher', 'Ad unit size', 'Media type', 'Length', 'Platform', 'Dimensions', 'Ratio', 'Max weight', 'Deliver as', 'File format', 'Creative guidelines',
+        head: ['Publisher', 'Ad unit size', 'Media type', 'Length', 'Platform', 'Ratio', 'Dimensions', 'Max weight', 'Deliver as', 'File format', 'Creative guidelines',
           'CTA', 'Other info', 'Placement / line item', 'Build type', 'Parser note', 'Source documents', 'Build separately', 'Build'],
-        rows: d.units.map(u => [u.publisher, u.ad_unit_size, u.media_type, u.length, u.platform, u.dimensions, u.ratio, u.max_weight, HWH.fmtLabel(HWH.deliverFormat(u)), u.file_format,
+        rows: d.units.map(u => [u.publisher, u.ad_unit_size, u.media_type, u.length, u.platform, u.ratio, u.dimensions, u.max_weight, HWH.fmtLabel(HWH.deliverFormat(u)), u.file_format,
           u.creative_guidelines, u.cta, u.other_info, u.placement, u.build_type, u.note, u.source, u.variant, u.build_id]),
         widths: [18, 12, 10, 8, 14, 12, 8, 10, 11, 16, 50, 8, 40, 28, 10, 30, 24, 10, 36] },
       { title: 'Sources',
