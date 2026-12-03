@@ -79,6 +79,13 @@ with sync_playwright() as p:
         return tr.querySelector('b').textContent + ': ' + (sel ? sel.value + ' of [' + [...sel.options].map(o => o.value) + ']' : tr.children[6].querySelector('b').textContent) + (tr.querySelector('.flag') ? ' NOT-MP4' : '');
     })""")
     print('review deliver-as:', rv)
+    print('media type options:', pg.eval_on_selector('#reviewBody select[data-rf=media_type]', 'e => [...e.options].map(o => o.value)'), '| header:', 'MEDIA TYPE' in pg.inner_text('#reviewBody thead').upper())
+    nyt = pg.locator('#reviewBody tr', has_text='NYT')
+    nyt.locator('select[data-rf=media_type]').select_option('HTML'); pg.wait_for_timeout(200)
+    nyt = pg.locator('#reviewBody tr', has_text='NYT')
+    print('NYT as HTML -> build type:', nyt.locator('select[data-rf=build_type]').input_value(), '| groups:', pg.eval_on_selector_all('#reviewBody .group-h .t', 'els => els.map(e => e.textContent)'), '|', pg.inner_text('#reviewLede'))
+    nyt.locator('select[data-rf=media_type]').select_option('Static'); pg.wait_for_timeout(200)
+    print('back to Static -> build type:', pg.locator('#reviewBody tr', has_text='NYT').locator('select[data-rf=build_type]').input_value())
     pg.locator('#reviewBody input[data-rf=reviewed]').nth(0).check(); pg.wait_for_timeout(150)
     pg.locator('#reviewBody input[data-rf=reviewed]').nth(2).check(); pg.wait_for_timeout(150)
     print('reviewed rows:', pg.locator('#reviewBody tr.reviewed').count(), '|', pg.inner_text('#reviewLede .rv-count'))

@@ -15,7 +15,7 @@ var Reader = (function () {
   function clean(u) {
     var out = {};
     FIELDS.forEach(function (f) { out[f] = u && u[f] != null ? String(u[f]) : ''; });
-    if (out.media_type !== 'Video') out.media_type = /video/i.test(out.media_type) ? 'Video' : 'Static';
+    out.media_type = /video/i.test(out.media_type) ? 'Video' : (/html|rich/i.test(out.media_type) || out.build_type === 'html5' ? 'HTML' : 'Static');
     if (['image', 'html5', 'video', 'other'].indexOf(out.build_type) < 0) out.build_type = '';
     if (['Yes', 'No', 'Unknown'].indexOf(out.cta) < 0) out.cta = 'Unknown';
     return out;

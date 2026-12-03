@@ -128,6 +128,7 @@ function hwhShared_() {
   }
 
   function family(u) {
+    if (/^html/i.test(s(u.media_type))) return 'html5';
     var bt = s(u.build_type).toLowerCase();
     if (bt === 'image' || bt === 'html5' || bt === 'video') return bt;
     var f = formats(u.file_format);
@@ -226,9 +227,9 @@ function hwhShared_() {
 
     return {
       build_id: id,
-      label: (dims || (ratios[0] ? ratios[0] : 'Unsized')) + ' ' + (mt === 'Video' ? 'Video' : (fam === 'html5' ? 'HTML5' : 'Static')) + (secs ? ' ' + lengthLabel(secs) : ''),
+      label: (dims || (ratios[0] ? ratios[0] : 'Unsized')) + ' ' + (mt === 'Video' ? 'Video' : (fam === 'html5' ? 'HTML' : 'Static')) + (secs ? ' ' + lengthLabel(secs) : ''),
       ad_unit_size: sizes.join(' / ') || dims,
-      media_type: mt === 'Video' ? 'Video' : 'Static' + (fam === 'html5' ? ' (HTML5)' : ''),
+      media_type: mt === 'Video' ? 'Video' : (fam === 'html5' ? 'HTML' : 'Static'),
       length: secs ? lengthLabel(secs) : '',
       dimensions: dims,
       ratio: ratios.join(' / '),

@@ -198,6 +198,7 @@
     const q = S.q.trim().toLowerCase();
     return list.filter(b => {
       if (S.filter === 'static' && String(b.media_type).indexOf('Static') !== 0) return false;
+      if (S.filter === 'html' && b.media_type !== 'HTML') return false;
       if (S.filter === 'video' && b.media_type !== 'Video') return false;
       if (S.filter === 'check' && !b.flags) return false;
       if (S.filter === 'open' && b.delivered) return false;
@@ -249,12 +250,13 @@
     const counts = {
       all: live.length,
       static: live.filter(b => String(b.media_type).indexOf('Static') === 0).length,
+      html: live.filter(b => b.media_type === 'HTML').length,
       video: live.filter(b => b.media_type === 'Video').length,
       check: live.filter(b => b.flags).length,
       open: live.filter(b => !b.delivered).length
     };
     const chip = (k, label) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-filter="${k}">${label}<span class="n">${counts[k]}</span></button>`;
-    h += `<div class="toolbar">${chip('all', 'All')}${chip('static', 'Static')}${chip('video', 'Video')}${chip('check', 'Needs a look')}${chip('open', 'Not delivered')}
+    h += `<div class="toolbar">${chip('all', 'All')}${chip('static', 'Static')}${counts.html ? chip('html', 'HTML') : ''}${chip('video', 'Video')}${chip('check', 'Needs a look')}${chip('open', 'Not delivered')}
       <input class="search" id="search" placeholder="Search size, publisher, format…" value="${esc(S.q)}" aria-label="Search builds"></div>`;
 
     h += buildTable(filtered(live), 'live');
@@ -274,7 +276,7 @@
   function buildTable(list, mode) {
     if (!list.length) return `<div class="tablewrap"><div class="empty" style="padding:36px">Nothing matches this filter.</div></div>`;
     let h = `<div class="tablewrap"><table><thead><tr>
-      <th>Ad unit size</th><th>Type</th><th>Length</th><th>Dimensions</th><th>Ratio</th><th>Max weight</th><th>Deliver as</th><th>Creative guidelines</th><th class="c">CTA</th>
+      <th>Ad unit size</th><th>Media type</th><th>Length</th><th>Dimensions</th><th>Ratio</th><th>Max weight</th><th>Deliver as</th><th>Creative guidelines</th><th class="c">CTA</th>
       ${TRACK.map(t => `<th class="c">${t[1].replace(' ', '<br>')}</th>`).join('')}<th></th></tr></thead><tbody>`;
     list.forEach(b => {
       const ed = editedSet(b);
@@ -364,7 +366,7 @@
   }
 
   /* ---------------- full plan + documents ---------------- */
-  const PLAN_VIEW = [['publisher', 'Publisher'], ['ad_unit_size', 'Size'], ['media_type', 'Type'], ['length', 'Length'], ['platform', 'Platform'],
+  const PLAN_VIEW = [['publisher', 'Publisher'], ['ad_unit_size', 'Size'], ['media_type', 'Media type'], ['length', 'Length'], ['platform', 'Platform'],
     ['dimensions', 'Dimensions'], ['ratio', 'Ratio'], ['max_weight', 'Max weight'], ['file_format', 'Format'], ['creative_guidelines', 'Creative guidelines'],
     ['cta', 'CTA'], ['other_info', 'Other info'], ['placement', 'Placement'], ['source', 'Source']];
 
@@ -1001,7 +1003,7 @@
     const inp = (k, cls) => `<input class="${cls || ''}" data-ru="${esc(u.id)}" data-rf="${k}" value="${esc(u[k])}" aria-label="${k.replace('_', ' ')}">`;
     const sel = (k, opts) => `<select data-ru="${esc(u.id)}" data-rf="${k}" aria-label="${k.replace('_', ' ')}">${opts.map(o => `<option ${o === u[k] ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
     return `<tr class="${u.reviewed ? 'reviewed' : ''}"><td><b>${esc(u.publisher)}</b><div class="muted" style="font-size:12px">${esc(u.placement)}</div></td>
-      <td>${inp('dimensions', 'w')}</td><td>${sel('media_type', ['Static', 'Video'])}</td><td>${inp('length', 's')}</td>
+      <td>${inp('dimensions', 'w')}</td><td>${sel('media_type', ['Static', 'HTML', 'Video'])}</td><td>${inp('length', 's')}</td>
       <td>${sel('build_type', ['image', 'html5', 'video', 'other'])}</td><td>${inp('max_weight', 's')}</td>
       <td>${reviewDeliver(u)}</td>
       <td>${variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`)}</td>
@@ -1018,7 +1020,7 @@
     if (HWH.notMp4(u)) h += '<span class="flag inline">Not MP4</span>';
     return h + `<div class="muted" style="font-size:11.5px;margin-top:3px">Accepts ${esc(u.file_format) || '—'}</div>`;
   }
-  const UNIT_HEAD = `<thead><tr><th>Publisher / placement</th><th>Dimensions</th><th>Type</th><th>Length</th><th>Build type</th><th>Weight</th><th>Deliver as</th><th>Build</th><th>Parser note</th><th class="c">Reviewed</th></tr></thead>`;
+  const UNIT_HEAD = `<thead><tr><th>Publisher / placement</th><th>Dimensions</th><th>Media type</th><th>Length</th><th>Build type</th><th>Weight</th><th>Deliver as</th><th>Build</th><th>Parser note</th><th class="c">Reviewed</th></tr></thead>`;
 
   function renderReview() {
     const r = S.review;
@@ -1086,6 +1088,11 @@
       else { t.value = u.variant || ''; return; }
     } else {
       u[t.dataset.rf] = t.type === 'checkbox' ? t.checked : t.value;
+      if (t.dataset.rf === 'media_type') {
+        if (t.value === 'Video') u.build_type = 'video';
+        else if (t.value === 'HTML') u.build_type = 'html5';
+        else if (u.build_type === 'video' || u.build_type === 'html5') u.build_type = 'image';
+      }
     }
     renderReview();
   });
