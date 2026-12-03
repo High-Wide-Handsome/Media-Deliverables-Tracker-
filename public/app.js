@@ -979,14 +979,15 @@
   function unitRow(u) {
     const inp = (k, cls) => `<input class="${cls || ''}" data-ru="${esc(u.id)}" data-rf="${k}" value="${esc(u[k])}" aria-label="${k.replace('_', ' ')}">`;
     const sel = (k, opts) => `<select data-ru="${esc(u.id)}" data-rf="${k}" aria-label="${k.replace('_', ' ')}">${opts.map(o => `<option ${o === u[k] ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
-    return `<tr><td><b>${esc(u.publisher)}</b><div class="muted" style="font-size:12px">${esc(u.placement)}</div></td>
+    return `<tr class="${u.reviewed ? 'reviewed' : ''}"><td><b>${esc(u.publisher)}</b><div class="muted" style="font-size:12px">${esc(u.placement)}</div></td>
       <td>${inp('dimensions', 'w')}</td><td>${sel('media_type', ['Static', 'Video'])}</td><td>${inp('length', 's')}</td>
       <td>${sel('build_type', ['image', 'html5', 'video', 'other'])}</td><td>${inp('max_weight', 's')}</td>
       <td style="font-size:12px">${esc(u.file_format)}</td>
       <td>${variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`)}</td>
-      <td class="muted" style="font-size:12px;max-width:220px">${esc(u.note)}</td></tr>`;
+      <td class="muted" style="font-size:12px;max-width:220px">${esc(u.note)}</td>
+      <td class="rv"><input type="checkbox" class="box" data-ru="${esc(u.id)}" data-rf="reviewed" ${u.reviewed ? 'checked' : ''} aria-label="Reviewed ${esc(u.publisher + ' ' + u.placement)}"></td></tr>`;
   }
-  const UNIT_HEAD = `<thead><tr><th>Publisher / placement</th><th>Dimensions</th><th>Type</th><th>Length</th><th>Build type</th><th>Weight</th><th>Formats</th><th>Build</th><th>Parser note</th></tr></thead>`;
+  const UNIT_HEAD = `<thead><tr><th>Publisher / placement</th><th>Dimensions</th><th>Type</th><th>Length</th><th>Build type</th><th>Weight</th><th>Formats</th><th>Build</th><th>Parser note</th><th class="c">Reviewed</th></tr></thead>`;
 
   function renderReview() {
     const r = S.review;
@@ -999,7 +1000,9 @@
     const attention = single.filter(g => g.flags || g.parser_notes);
     const plain = single.filter(g => !(g.flags || g.parser_notes));
 
-    $('#reviewLede').textContent = `Read ${r.docNames.length} document${r.docNames.length === 1 ? '' : 's'}: found ${r.units.length} placements, which come to ${groups.length} builds. Nothing is saved until you click Save.`;
+    const done = r.units.filter(u => u.reviewed).length;
+    $('#reviewLede').innerHTML = esc(`Read ${r.docNames.length} document${r.docNames.length === 1 ? '' : 's'}: found ${r.units.length} placements, which come to ${groups.length} builds. Nothing is saved until you click Save.`) +
+      ` <span class="rv-count">${done} of ${r.units.length} reviewed.</span>`;
 
     let h = '';
     if (r.notes) h += `<div class="note"><b>From Claude:</b> ${esc(r.notes)}</div>`;
@@ -1051,7 +1054,7 @@
       if (ok) S.review.units = S.review.units.filter(x => x.id !== u.id);
       else { t.value = u.variant || ''; return; }
     } else {
-      u[t.dataset.rf] = t.value;
+      u[t.dataset.rf] = t.type === 'checkbox' ? t.checked : t.value;
     }
     renderReview();
   });

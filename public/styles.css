@@ -196,3 +196,10 @@
   .warn { color: var(--amber); }
   .progress-list { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13px; color: var(--muted); text-align: left; }
   .progress-list li::before { content: '• '; color: var(--pink); }
+
+  /* Review screen: rows the reviewer has ticked off */
+  .sub tr.reviewed td { background: #e4e1d9; }
+  .sub tr.reviewed td:first-child { box-shadow: inset 3px 0 0 var(--pink); }
+  .sub td.rv { text-align: center; white-space: nowrap; }
+  .sub .box { width: 30px; height: 28px; }
+  .rv-count { font-weight: 600; color: var(--text); }

@@ -74,6 +74,10 @@ with sync_playwright() as p:
     sheet_doc = [d for d in rd['docs'] if 'Google Sheet' in d['name']][0]
     print('sheet text:', repr(sheet_doc['text']))
     print('image is raw base64:', [d for d in rd['docs'] if 'scanned' in d['name']][0]['images'][0][:4] == '/9j/', '| callable:', pg.evaluate("window.__calls.find(c => c.callable)"))
+    pg.locator('#reviewBody input[data-rf=reviewed]').nth(0).check(); pg.wait_for_timeout(150)
+    pg.locator('#reviewBody input[data-rf=reviewed]').nth(2).check(); pg.wait_for_timeout(150)
+    print('reviewed rows:', pg.locator('#reviewBody tr.reviewed').count(), '|', pg.inner_text('#reviewLede .rv-count'))
+    pg.screenshot(path=os.path.join(HERE, 'out-review.png'), full_page=True)
     pg.click('#rvSave'); pg.wait_for_selector('.summary', timeout=20000); pg.wait_for_timeout(600)
 
     pg.locator('input[data-check=hwh_review]').first.check(); pg.wait_for_timeout(300)
