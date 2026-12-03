@@ -230,3 +230,7 @@
   .mark-link { display: block; flex: none; line-height: 0; }
   .mark-img { display: block; height: 34px; width: auto; }
   @media (max-width: 900px) { .mark-img { height: 28px; } }
+
+  /* Tracker checkboxes, 20% smaller */
+  .chk .box { width: 27px; height: 24px; border-radius: 5px; }
+  .chk .box:checked::after { width: 8px; height: 5px; border-left-width: 2px; border-bottom-width: 2px; }
