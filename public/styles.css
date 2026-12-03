@@ -215,3 +215,10 @@
   /* Tracker: the arrow is the way into a build's details */
   .exp { font-size: 17px; line-height: 1; color: var(--muted); padding: 2px 6px 0 0; min-width: 22px; align-self: flex-start; margin-top: 1px; }
   .exp:hover, .exp:focus-visible { color: var(--pink); }
+
+  /* Summary strip: tighter leading */
+  .stat { padding: 9px 16px 10px; }
+  .stat .k { line-height: 1.2; }
+  .stat .v { margin-top: 1px; line-height: 1.15; }
+  .stat .bar { margin-top: 5px; }
+  .summary { margin-bottom: 16px; }
