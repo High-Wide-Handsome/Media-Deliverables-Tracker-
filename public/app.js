@@ -1016,9 +1016,10 @@
     const inp = (k, cls) => `<input class="${cls || ''}" data-ru="${esc(u.id)}" data-rf="${k}" value="${esc(u[k])}" aria-label="${k.replace('_', ' ')}">`;
     const sel = (k, opts) => `<select data-ru="${esc(u.id)}" data-rf="${k}" aria-label="${k.replace('_', ' ')}">${opts.map(o => `<option ${o === u[k] ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
     return `<tr class="${u.reviewed ? 'reviewed' : ''}"><td><b>${esc(u.publisher)}</b><div class="muted" style="font-size:12px">${esc(u.placement)}</div></td>
-      <td>${inp('dimensions', 'w')}</td><td>${sel('media_type', ['Static', 'HTML', 'Video'])}</td><td>${inp('length', 's')}</td>
-      <td>${sel('build_type', ['image', 'html5', 'video', 'other'])}</td><td>${inp('max_weight', 's')}</td>
+      <td>${sel('media_type', ['Static', 'HTML', 'Video'])}</td><td>${inp('length', 's')}</td><td>${inp('ratio', 's')}</td>
+      <td>${inp('dimensions', 'w')}</td><td>${inp('max_weight', 's')}</td>
       <td>${reviewDeliver(u)}</td>
+      <td>${sel('build_type', ['image', 'html5', 'video', 'other'])}</td>
       <td>${variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`)}</td>
       <td class="muted" style="font-size:12px;max-width:220px">${esc(u.note)}</td>
       <td class="rv"><input type="checkbox" class="box" data-ru="${esc(u.id)}" data-rf="reviewed" ${u.reviewed ? 'checked' : ''} aria-label="Reviewed ${esc(u.publisher + ' ' + u.placement)}"></td></tr>`;
@@ -1033,7 +1034,7 @@
     if (HWH.notMp4(u)) h += '<span class="flag inline">Not MP4</span>';
     return h + `<div class="muted" style="font-size:11.5px;margin-top:3px">Accepts ${esc(u.file_format) || '—'}</div>`;
   }
-  const UNIT_HEAD = `<thead><tr><th>Publisher / placement</th><th>Dimensions</th><th>Media type</th><th>Length</th><th>Build type</th><th>Weight</th><th>Deliver as</th><th>Build</th><th>Parser note</th><th class="c">Reviewed</th></tr></thead>`;
+  const UNIT_HEAD = `<thead><tr><th>Publisher / placement</th><th>Media type</th><th>Length</th><th>Ratio</th><th>Dimensions</th><th>Max weight</th><th>Deliver as</th><th>Build type</th><th>Build</th><th>Parser note</th><th class="c">Reviewed</th></tr></thead>`;
 
   function renderReview() {
     const r = S.review;
