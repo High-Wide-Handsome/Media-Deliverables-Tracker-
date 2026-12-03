@@ -388,7 +388,8 @@
         <h4 style="margin-top:14px">Team notes</h4><textarea data-notes="${esc(b.key)}" ${ro() ? 'readonly' : ''} placeholder="Anything the team should know about this build" aria-label="Team notes">${esc(b.notes)}</textarea></div>
     </div>`;
     if (ed.size) {
-      h += `<p class="muted" style="font-size:13px">Edited on the tracker: ${esc([...ed].join(', '))}. These values stay even when a new plan is uploaded. ${ro() ? '' : `<button class="btn sm" data-reset="${esc(b.key)}">Reset to plan values</button>`}</p>`;
+      const LABEL = { publishers: 'Publisher', ratio: 'Ratio', max_weight: 'Max Weight', file_format: 'Accepted Formats', creative_guidelines: 'Creative Guidelines', cta: 'CTA' };
+      h += `<p class="muted" style="font-size:13px">Edited on the tracker: ${esc([...ed].map(f => LABEL[f] || f).join(', '))} ${ro() ? '' : `<button class="btn sm" data-reset="${esc(b.key)}" style="margin-left:8px">Reset to plan values</button>`}</p>`;
     }
     if (!Number(b.unit_count)) h += `<p class="muted" style="font-size:13px">Not on the current plan.</p>`;
     if (units.length) {

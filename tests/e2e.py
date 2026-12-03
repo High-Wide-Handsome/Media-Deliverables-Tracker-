@@ -117,6 +117,9 @@ with sync_playwright() as p:
 
     pg.locator('tr.row', has_text='300x250').locator('[data-edit=publishers]').click()
     pg.keyboard.press('Control+A'); pg.keyboard.type('ESPN Digital, New York Times'); pg.keyboard.press('Enter'); pg.wait_for_timeout(500)
+    pg.locator('tr.row', has_text='300x250').locator('button.exp').click(); pg.wait_for_timeout(300)
+    print('edited line:', pg.locator('tr.detail p.muted', has_text='Edited on the tracker').all_inner_texts())
+    pg.locator('tr.row', has_text='300x250').locator('button.exp').click(); pg.wait_for_timeout(200)
     pg.click('#nav button[data-tab=plan]'); pg.wait_for_timeout(400)
     print('full plan rows:', pg.eval_on_selector_all('main tbody tr', 'rows => rows.map(r => [r.children[0].textContent, r.children[1].textContent, r.children[7].textContent, r.querySelectorAll(".edited").length].join(" | "))'))
     pg.screenshot(path=os.path.join(HERE, 'out-plan.png'))
