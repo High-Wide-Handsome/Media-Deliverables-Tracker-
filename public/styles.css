@@ -234,3 +234,9 @@
   /* Tracker checkboxes, 20% smaller */
   .chk .box { width: 27px; height: 24px; border-radius: 5px; }
   .chk .box:checked::after { width: 8px; height: 5px; border-left-width: 2px; border-bottom-width: 2px; }
+
+  /* Editable publisher names */
+  .pubin { font: inherit; font-weight: 700; font-size: 14px; color: var(--text); background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 2px 5px; margin-left: -6px; width: 100%; min-width: 110px; max-width: 200px; }
+  .pubin:hover { border-color: var(--line); background: var(--field); }
+  .pubin:focus { outline: none; border-color: var(--pink); background: var(--field); }
+  .u-sub .editable { margin-left: -4px; }

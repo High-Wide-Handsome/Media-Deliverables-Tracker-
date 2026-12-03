@@ -76,7 +76,7 @@ with sync_playwright() as p:
     print('image is raw base64:', [d for d in rd['docs'] if 'scanned' in d['name']][0]['images'][0][:4] == '/9j/', '| callable:', pg.evaluate("window.__calls.find(c => c.callable)"))
     rv = pg.evaluate("""() => [...document.querySelectorAll('#reviewBody tbody tr')].map(tr => {
         const sel = tr.querySelector('select[data-rf=deliver_format]');
-        return tr.querySelector('b').textContent + ': ' + (sel ? sel.value + ' of [' + [...sel.options].map(o => o.value) + ']' : tr.children[6].querySelector('b').textContent) + (tr.querySelector('.flag') ? ' NOT-MP4' : '');
+        return tr.querySelector('.pubin').value + ': ' + (sel ? sel.value + ' of [' + [...sel.options].map(o => o.value) + ']' : tr.children[6].querySelector('b').textContent) + (tr.querySelector('.flag') ? ' NOT-MP4' : '');
     })""")
     print('review deliver-as:', rv)
     print('media type options:', pg.eval_on_selector('#reviewBody select[data-rf=media_type]', 'e => [...e.options].map(o => o.value)'), '| header:', 'MEDIA TYPE' in pg.inner_text('#reviewBody thead').upper())
@@ -86,6 +86,9 @@ with sync_playwright() as p:
     print('NYT as HTML -> build type:', nyt.locator('select[data-rf=build_type]').input_value(), '| groups:', pg.eval_on_selector_all('#reviewBody .group-h .t', 'els => els.map(e => e.textContent)'), '|', pg.inner_text('#reviewLede'))
     nyt.locator('select[data-rf=media_type]').select_option('Static'); pg.wait_for_timeout(200)
     print('back to Static -> build type:', pg.locator('#reviewBody tr').filter(has=pg.locator('div.muted', has_text='Box')).locator('select[data-rf=build_type]').input_value())
+    hulu = pg.locator('#reviewBody input.pubin[value="Hulu"]')
+    hulu.click(); hulu.fill('Hulu Ads'); hulu.press('Tab'); pg.wait_for_timeout(200)
+    print('review publisher edit:', pg.eval_on_selector_all('#reviewBody input.pubin', 'els => els.map(e => e.value)'))
     pg.locator('#reviewBody input[data-rf=reviewed]').nth(0).check(); pg.wait_for_timeout(150)
     pg.locator('#reviewBody input[data-rf=reviewed]').nth(2).check(); pg.wait_for_timeout(150)
     print('reviewed rows:', pg.locator('#reviewBody tr.reviewed').count(), '|', pg.inner_text('#reviewLede .rv-count'))
@@ -94,6 +97,11 @@ with sync_playwright() as p:
 
     print('chips:', pg.eval_on_selector_all('.toolbar .chip', 'els => els.map(e => e.childNodes[0].textContent)'))
     print('row order:', pg.eval_on_selector_all('tr.row', 'rows => rows.map(r => r.querySelector(".u-size").textContent + " " + r.children[1].textContent + (r.children[2].textContent.trim() !== "—" ? " " + r.children[2].textContent.trim() : ""))'))
+    print('saved publishers:', pg.evaluate("Object.entries(Object.fromEntries([...window.__db])).filter(([k]) => k.includes('/plan/')).flatMap(([k, v]) => v.units.map(u => u.publisher))"))
+    pg.locator('tr.row', has_text='728x90').locator('[data-edit=publishers]').click()
+    pg.keyboard.press('Control+A'); pg.keyboard.type('New York Times'); pg.keyboard.press('Enter'); pg.wait_for_timeout(500)
+    row = pg.locator('tr.row', has_text='728x90')
+    print('tracker publisher edit:', row.locator('.u-sub').inner_text(), '| edited dot:', row.locator('.u-sub .edited').count())
     print('tracker deliver-as:', pg.evaluate("""() => [...document.querySelectorAll('tr.row')].map(r => r.querySelector('.u-size').textContent + ' ' + (r.querySelector('select.dsel') ? r.querySelector('select.dsel').value : r.children[6].querySelector('b').textContent) + (r.children[6].textContent.includes('Not MP4') ? ' NOT-MP4' : ''))"""))
     pg.locator('tr.row', has_text='300x250').locator('select.dsel').select_option('png'); pg.wait_for_timeout(800)
     print('after picking PNG:', pg.locator('tr.row', has_text='300x250').locator('select.dsel').input_value(), '| units:', pg.evaluate("Object.entries(Object.fromEntries([...window.__db])).filter(([k]) => k.includes('/plan/')).flatMap(([k, v]) => v.units.filter(u => u.ad_unit_size === '300x250').map(u => u.deliver_format))"))

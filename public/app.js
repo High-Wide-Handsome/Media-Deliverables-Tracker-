@@ -304,7 +304,7 @@
       h += `<tr class="row ${b.delivered ? 'done' : ''}">
         <td><div style="display:flex;gap:4px"><button class="exp" data-open="${esc(b.key)}" aria-label="Show details" title="Show details">${isOpen ? '▾' : '▸'}</button><div>
           <div class="u-size">${esc(b.ad_unit_size || b.dimensions || (b.ratio ? b.ratio + ' ratio' : 'Unsized'))}</div>
-          <div class="u-sub">${esc(pubLine || '—')}</div>
+          <div class="u-sub">${ro() ? esc(pubLine || '—') : `<span class="editable ${ed.has('publishers') ? 'edited' : ''}" data-edit="publishers" data-id="${esc(b.key)}" title="Click to edit the publisher">${esc(pubLine || '—')}</span>`}</div>
         </div></div></td>
         <td class="val">${esc(b.media_type)}</td>
         <td class="val">${esc(b.length) || dash}</td>
@@ -844,7 +844,7 @@
     } else if (field === 'creative_guidelines') {
       input = document.createElement('textarea'); input.rows = 5; input.style.width = '320px'; input.value = cur;
     } else {
-      input = document.createElement('input'); input.value = cur; input.style.width = '120px';
+      input = document.createElement('input'); input.value = cur; input.style.width = field === 'publishers' ? '190px' : '120px';
     }
     input.setAttribute('aria-label', field.replace('_', ' '));
     Object.assign(input.style, { background: 'var(--field)', border: '1px solid var(--pink)', borderRadius: '5px', padding: '4px 6px' });
@@ -1015,7 +1015,7 @@
   function unitRow(u) {
     const inp = (k, cls) => `<input class="${cls || ''}" data-ru="${esc(u.id)}" data-rf="${k}" value="${esc(u[k])}" aria-label="${k.replace('_', ' ')}">`;
     const sel = (k, opts) => `<select data-ru="${esc(u.id)}" data-rf="${k}" aria-label="${k.replace('_', ' ')}">${opts.map(o => `<option ${o === u[k] ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
-    return `<tr class="${u.reviewed ? 'reviewed' : ''}"><td><b>${esc(u.publisher)}</b><div class="muted" style="font-size:12px">${esc(u.placement)}</div></td>
+    return `<tr class="${u.reviewed ? 'reviewed' : ''}"><td><input class="pubin" data-ru="${esc(u.id)}" data-rf="publisher" value="${esc(u.publisher)}" placeholder="Publisher" aria-label="Publisher" title="Click to edit the publisher"><div class="muted" style="font-size:12px">${esc(u.placement)}</div></td>
       <td>${sel('media_type', ['Static', 'HTML', 'Video'])}</td><td>${inp('length', 's')}</td><td>${inp('ratio', 's')}</td>
       <td>${inp('dimensions', 'w')}</td><td>${inp('max_weight', 's')}</td>
       <td>${reviewDeliver(u)}</td>
