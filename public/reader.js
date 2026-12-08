@@ -66,7 +66,8 @@ var Reader = (function () {
     }
     var data = res && res.data;
     if (!data || !Array.isArray(data.units)) throw new Error('The reader sent back something unexpected. Try again.');
-    return { units: data.units.map(clean), notes: String(data.notes || ''), warnings: warnings };
+    const issues = Array.isArray(data.issues) ? data.issues.map(x => String(x || '').trim()).filter(Boolean) : [];
+    return { units: data.units.map(clean), notes: String(data.notes || ''), issues: issues, warnings: warnings };
   }
 
   return { read: read, FIELDS: FIELDS };

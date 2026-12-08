@@ -33,9 +33,10 @@ module.exports = [
   '',
   'Never invent a value. If a spec is not in the documents, use "" (or "Unknown" for cta).',
   '',
-  'notes: a short summary for the person who uploaded the documents: documents you could not read, placements on the plan with no matching specs, and conflicts between documents. Empty if none.',
+  'notes: a short overall summary for the person who uploaded the documents, one to three sentences: what you read and the overall picture, plus any document you could not read. Do not list individual placements here. Empty if there is nothing to say.',
+'issues: a list of specific points to check, one per item, each about a placement and starting with its publisher and placement, e.g. "Trade Desk · 300x250 HTML: the plan lists it twice with different max weights (200MB and 100MB)." Include placements on the plan with no matching specs and conflicts between documents. Empty list if none.',
   '',
   'Reply with only one JSON object, no other text:',
-  '{"notes": "...", "units": [{"publisher": "", "placement": "", "ad_unit_size": "", "media_type": "Static", "length": "", "platform": "", "dimensions": "", "ratio": "", "max_weight": "", "file_format": "", "build_type": "image", "creative_guidelines": "", "cta": "Unknown", "other_info": "", "source_files": "", "note": ""}]}',
+  '{"notes": "...", "issues": ["..."], "units": [{"publisher": "", "placement": "", "ad_unit_size": "", "media_type": "Static", "length": "", "platform": "", "dimensions": "", "ratio": "", "max_weight": "", "file_format": "", "build_type": "image", "creative_guidelines": "", "cta": "Unknown", "other_info": "", "source_files": "", "note": ""}]}',
   'Every unit has all 16 keys, every value a string. Write line breaks inside a value as \\n.'
 ].join('\n');

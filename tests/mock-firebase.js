@@ -45,7 +45,7 @@
     units.push(u({ publisher: 'Pinterest', placement: 'Rich pin', ad_unit_size: '300x600', dimensions: '300x600', media_type: 'HTML', file_format: 'HTML5', build_type: 'html5', max_weight: '200KB' }));
     units.push(u({ publisher: 'NYT', placement: 'Leaderboard', ad_unit_size: '728x90', dimensions: '728x90', file_format: 'JPG', max_weight: '150KB' }));
     if (payload.docs.some(d => d.name.includes('Meta'))) units.push(u({ publisher: 'Meta', placement: 'Reels', ad_unit_size: '1080x1920', dimensions: '1080x1920', ratio: '9:16', media_type: 'Video', length: ':30', max_weight: '4GB', file_format: 'MOV', build_type: 'video', cta: 'Yes' }));
-    return { data: { notes: all.includes('Tab: Plan') ? 'NYT has no spec sheet; used plan values.' : '', units } };
+    return { data: { notes: all.includes('Tab: Plan') ? 'Read the plan and 4 spec documents: 6 placements across 5 publishers.' : '', issues: ['NYT · Box: no NYT spec sheet; weight taken from the plan notes.', 'Meta · Reels: the specs only accept MOV.'], units } };
   };
   window.firebase = {
     initializeApp() {}, auth: Object.assign(() => authApi, { GoogleAuthProvider }), firestore: () => fs,

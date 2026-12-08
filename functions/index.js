@@ -127,7 +127,8 @@ async function readDocumentsImpl(data, auth, deps) {
     console.error('Unparseable reply', text.slice(0, 500));
     throw new HttpsError('internal', 'Claude\'s answer couldn\'t be read. Try again.');
   }
-  return { notes: String(parsed.notes || ''), units: parsed.units.map(cleanUnit) };
+  const issues = Array.isArray(parsed.issues) ? parsed.issues.map(x => String(x || '').trim()).filter(Boolean).slice(0, 100) : [];
+  return { notes: String(parsed.notes || ''), issues: issues, units: parsed.units.map(cleanUnit) };
 }
 
 exports.readDocuments = onCall({

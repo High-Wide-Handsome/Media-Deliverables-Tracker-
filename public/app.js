@@ -1040,7 +1040,7 @@
         return o;
       }), S.data.units);
       busy(false);
-      S.review = { units: units, notes: r.notes, warnings: sheetWarnings.concat(r.warnings), docNames: docs.map(x => x.name), removeIds: [...S.removeIds], fresh: fresh, refreshed: refreshed };
+      S.review = { units: units, notes: r.notes, issues: r.issues || [], warnings: sheetWarnings.concat(r.warnings), docNames: docs.map(x => x.name), removeIds: [...S.removeIds], fresh: fresh, refreshed: refreshed };
       $('#uploadScrim').classList.remove('open');
       renderReview();
       $('#reviewScrim').classList.add('open');
@@ -1126,7 +1126,11 @@
       ` <span class="rv-count">${done} of ${r.units.length} reviewed.</span>`;
 
     let h = '';
-    if (r.notes) h += `<div class="note"><b>From Claude:</b> ${esc(r.notes)}</div>`;
+    const issues = r.issues || [];
+    if (r.notes || issues.length) {
+      h += `<div class="note claude-sum"><b>From Claude</b>${r.notes ? `<p>${esc(r.notes)}</p>` : ''}${issues.length
+        ? `<div class="sum-h">${issues.length} thing${issues.length === 1 ? '' : 's'} to check</div><ol>${issues.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}</div>`;
+    }
     if (r.warnings && r.warnings.length) h += `<div class="note" style="border-color:var(--amber)">${esc(r.warnings.join('\n'))}</div>`;
     if (S.data.builds.length) {
       h += `<div class="pills"><span><b>${diff.added.length}</b> new builds</span><span><b>${diff.kept.length}</b> already on the tracker (progress kept)</span>

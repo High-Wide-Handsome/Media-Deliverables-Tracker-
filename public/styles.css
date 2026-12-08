@@ -261,3 +261,12 @@
   .sub input.pubin, .cmp input.pubin { background: transparent; border-color: transparent; max-width: 200px; }
   .sub input.pubin:hover, .cmp input.pubin:hover { border-color: var(--line); background: var(--field); }
   .sub input.pubin:focus, .cmp input.pubin:focus { border-color: var(--pink); background: var(--field); }
+
+
+  /* Review screen: Claude's summary, then numbered points to check */
+  .claude-sum { white-space: normal; font-size: 13px; line-height: 1.45; padding: 12px 16px 12px 16px; }
+  .claude-sum p { margin: 4px 0 0; }
+  .claude-sum .sum-h { margin: 10px 0 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .claude-sum ol { margin: 0; padding-left: 22px; }
+  .claude-sum li { margin: 3px 0; padding-left: 2px; }
+  .claude-sum li::marker { color: var(--pink); font-weight: 600; }

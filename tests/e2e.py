@@ -91,6 +91,8 @@ with sync_playwright() as p:
     hulu.click(); hulu.fill('Hulu Ads'); hulu.press('Tab'); pg.wait_for_timeout(200)
     print('review publisher edit:', pg.eval_on_selector_all('#reviewBody input.pubin', 'els => els.map(e => e.value)'))
     print('review order:', pg.eval_on_selector_all('#reviewBody .section-h, #reviewBody .group-h .t, #reviewBody table.sub > tbody > tr', 'els => els.map(e => e.matches(".section-h") ? "[" + e.textContent.trim() + "]" : e.matches(".t") ? e.textContent : e.querySelector(".pubin").value + " " + (e.querySelector("[data-rf=dimensions]") || {}).value + " " + e.querySelector("[data-rf=media_type]").value)'))
+    pg.locator('#reviewBody .claude-sum').screenshot(path=os.path.join(HERE, 'out-summary.png'))
+    print('summary:', pg.inner_text('#reviewBody .claude-sum').replace('\n', ' / '))
     pin = pg.get_attribute('#reviewBody input.pubin[value="Pinterest"]', 'data-ru')
     print('build options:', pg.eval_on_selector(f'#reviewBody select[data-rf=variant][data-ru="{pin}"]', 'e => [...e.options].map(o => o.textContent)'))
     pg.select_option(f'#reviewBody select[data-rf=variant][data-ru="{pin}"]', 'delete'); pg.wait_for_selector('#dlgScrim.open')

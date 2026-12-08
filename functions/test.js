@@ -20,9 +20,10 @@ const docs = [{ name: 'Plan.xlsx', text: '--- Tab: Plan ---\nESPN\tMREC\t300x250
     await assert.rejects(readDocumentsImpl({ docs }, auth, deps(fake('{}'))), e => ['unauthenticated', 'permission-denied'].includes(e.code));
   }
   // A good read: content is built in order, images labelled, units cleaned.
-  const reply = 'Here you go:\n```json\n{"notes":"ok","units":[{"publisher":"ESPN","ad_unit_size":"300x250","extra":"x"}]}\n```';
+  const reply = 'Here you go:\n```json\n{"notes":"ok","issues":["ESPN · MREC: check weight", ""],"units":[{"publisher":"ESPN","ad_unit_size":"300x250","extra":"x"}]}\n```';
   const r = await readDocumentsImpl({ docs }, hwh, deps(fake(reply)));
   assert.strictEqual(r.notes, 'ok');
+  assert.deepStrictEqual(r.issues, ['ESPN · MREC: check weight']);
   assert.strictEqual(r.units.length, 1);
   assert.strictEqual(r.units[0].publisher, 'ESPN');
   assert.strictEqual(r.units[0].placement, '');
