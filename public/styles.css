@@ -240,3 +240,24 @@
   .pubin:hover { border-color: var(--line); background: var(--field); }
   .pubin:focus { outline: none; border-color: var(--pink); background: var(--field); }
   .u-sub .editable { margin-left: -4px; }
+
+  /* Review screen: merged placements side by side, one field per row */
+  .cmp { border-collapse: collapse; font-size: 13px; margin: 4px 0 8px; }
+  .cmp th { text-align: left; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); padding: 8px 12px 8px 14px; white-space: nowrap; vertical-align: middle; width: 120px; background: transparent; border-bottom: 1px solid var(--line-soft); }
+  .cmp td { padding: 7px 12px; min-width: 210px; border-bottom: 1px solid var(--line-soft); border-left: 1px solid var(--line-soft); vertical-align: middle; }
+  .cmp tr.head td { padding-top: 10px; }
+  .cmp tr.diff th { color: var(--amber); }
+  .cmp tr.diff td { background: var(--amber-wash); }
+  .cmp tr.diff th::after { content: ' · differs'; text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .cmp td.rvcol { background: #e4e1d9; }
+  .cmp tr.diff td.rvcol { background: #e9d9c4; }
+  .cmp td.rvcol.first { box-shadow: inset 0 3px 0 var(--pink); }
+  .cmp select, .cmp input:not(.box):not(.pubin) { background: var(--field); border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px; max-width: 150px; }
+  .cmp input.w { max-width: 110px; }
+  .cmp input.s { max-width: 80px; }
+  .cmp .note-cell { color: var(--muted); font-size: 12px; max-width: 260px; }
+
+  /* Publisher field looks like plain bold text until hovered or clicked */
+  .sub input.pubin, .cmp input.pubin { background: transparent; border-color: transparent; max-width: 200px; }
+  .sub input.pubin:hover, .cmp input.pubin:hover { border-color: var(--line); background: var(--field); }
+  .sub input.pubin:focus, .cmp input.pubin:focus { border-color: var(--pink); background: var(--field); }

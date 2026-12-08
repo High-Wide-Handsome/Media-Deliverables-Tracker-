@@ -1047,9 +1047,43 @@
   document.addEventListener('click', e => { if (e.target.id === 'busyStop' && S.ctl) S.ctl.abort(); });
 
   /* ---------------- review ---------------- */
+  // Review-screen fields, shared by the row layout and the side-by-side comparison.
+  const rvInp = (u, k, cls) => `<input class="${cls || ''}" data-ru="${esc(u.id)}" data-rf="${k}" value="${esc(u[k])}" aria-label="${k.replace('_', ' ')}">`;
+  const rvSel = (u, k, opts) => `<select data-ru="${esc(u.id)}" data-rf="${k}" aria-label="${k.replace('_', ' ')}">${opts.map(o => `<option ${o === u[k] ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
+  const rvPub = (u) => `<input class="pubin" data-ru="${esc(u.id)}" data-rf="publisher" value="${esc(u.publisher)}" placeholder="Publisher" aria-label="Publisher" title="Click to edit the publisher">`;
+  const rvCheck = (u) => `<input type="checkbox" class="box" data-ru="${esc(u.id)}" data-rf="reviewed" ${u.reviewed ? 'checked' : ''} aria-label="Reviewed ${esc(u.publisher + ' ' + u.placement)}">`;
+
+  /**
+   * Merged placements side by side: one field per row, one placement per column,
+   * and rows where the placements disagree tinted so they're quick to check.
+   */
+  function compareTable(us) {
+    const same = (vals) => new Set(vals.map(v => String(v == null ? '' : v).trim().toLowerCase())).size <= 1;
+    const rows = [
+      ['Publisher', rvPub, null, 'head'],
+      ['Placement', u => `<span class="muted">${esc(u.placement) || '—'}</span>`, null],
+      ['Media type', u => rvSel(u, 'media_type', ['Static', 'HTML', 'Video']), u => u.media_type],
+      ['Length', u => rvInp(u, 'length', 's'), u => HWH.parseSeconds(u.length)],
+      ['Ratio', u => rvInp(u, 'ratio', 's'), u => u.ratio],
+      ['Dimensions', u => rvInp(u, 'dimensions', 'w'), u => HWH.parseDims(u.dimensions) || u.dimensions],
+      ['Max weight', u => rvInp(u, 'max_weight', 's'), u => HWH.parseKB(u.max_weight)],
+      ['Deliver as', reviewDeliver, u => HWH.deliverFormat(u)],
+      ['Build type', u => rvSel(u, 'build_type', ['image', 'html5', 'video', 'other']), u => u.build_type],
+      ['CTA', u => esc(u.cta) || '—', u => u.cta],
+      ['Build', u => variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`), u => u.variant],
+      ['Parser note', u => `<div class="note-cell">${esc(u.note) || '—'}</div>`, null],
+      ['Reviewed', rvCheck, null]
+    ];
+    return `<table class="cmp"><tbody>${rows.map((r, i) => {
+      const diff = r[2] && !same(us.map(r[2]));
+      return `<tr class="${diff ? 'diff' : ''} ${r[3] || ''}"><th scope="row">${r[0]}</th>${us.map(u =>
+        `<td class="${u.reviewed ? 'rvcol' + (i === 0 ? ' first' : '') : ''}">${r[1](u)}</td>`).join('')}</tr>`;
+    }).join('')}</tbody></table>`;
+  }
+
   function unitRow(u) {
-    const inp = (k, cls) => `<input class="${cls || ''}" data-ru="${esc(u.id)}" data-rf="${k}" value="${esc(u[k])}" aria-label="${k.replace('_', ' ')}">`;
-    const sel = (k, opts) => `<select data-ru="${esc(u.id)}" data-rf="${k}" aria-label="${k.replace('_', ' ')}">${opts.map(o => `<option ${o === u[k] ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
+    const inp = (k, cls) => rvInp(u, k, cls);
+    const sel = (k, opts) => rvSel(u, k, opts);
     return `<tr class="${u.reviewed ? 'reviewed' : ''}"><td><input class="pubin" data-ru="${esc(u.id)}" data-rf="publisher" value="${esc(u.publisher)}" placeholder="Publisher" aria-label="Publisher" title="Click to edit the publisher"><div class="muted" style="font-size:12px">${esc(u.placement)}</div></td>
       <td>${sel('media_type', ['Static', 'HTML', 'Video'])}</td><td>${inp('length', 's')}</td><td>${inp('ratio', 's')}</td>
       <td>${inp('dimensions', 'w')}</td><td>${inp('max_weight', 's')}</td>
@@ -1101,11 +1135,13 @@
         <span class="d">${g.unit_count} placement${g.unit_count === 1 ? '' : 's'} → 1 build${g.max_weight ? ' · ' + esc(g.max_weight) + ' max' : ''}${g.file_format ? ' · ' + esc(g.file_format) : ''}${g.cta === 'Yes' ? ' · CTA' : ''}</span></div>
         ${g.flags ? `<div class="flags">${esc(g.flags)}</div>` : ''}
         ${g.merge_notes ? `<div class="flags" style="color:var(--muted)">${esc(g.merge_notes)}</div>` : ''}
-        <div style="overflow-x:auto"><table class="sub">${UNIT_HEAD}<tbody>${g.unit_ids.map(id => unitRow(byId[id])).join('')}</tbody></table></div></div>`;
+        <div style="overflow-x:auto">${g.unit_count > 1
+          ? compareTable(g.unit_ids.map(id => byId[id]))
+          : `<table class="sub">${UNIT_HEAD}<tbody>${g.unit_ids.map(id => unitRow(byId[id])).join('')}</tbody></table>`}</div></div>`;
 
     if (merged.length) {
       h += `<div class="section-h">Merged builds · ${merged.length}</div>
-        <p class="muted" style="font-size:13px;margin:-4px 0 10px">These placements share dimensions, media type, length and file type, so each group is built once to the strictest spec. If a placement needs its own version, set its Build to “Separate build”.</p>`;
+        <p class="muted" style="font-size:13px;margin:-4px 0 10px">These placements share dimensions, media type, length and file type, so each group is built once to the strictest spec. They sit side by side so you can compare them; rows where they differ are tinted. If a placement needs its own version, set its Build to “Separate build”.</p>`;
       h += merged.map(groupCard).join('');
     }
     if (attention.length) {

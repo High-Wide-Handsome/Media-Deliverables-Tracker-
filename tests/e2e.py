@@ -74,18 +74,19 @@ with sync_playwright() as p:
     sheet_doc = [d for d in rd['docs'] if 'Google Sheet' in d['name']][0]
     print('sheet text:', repr(sheet_doc['text']))
     print('image is raw base64:', [d for d in rd['docs'] if 'scanned' in d['name']][0]['images'][0][:4] == '/9j/', '| callable:', pg.evaluate("window.__calls.find(c => c.callable)"))
-    rv = pg.evaluate("""() => [...document.querySelectorAll('#reviewBody tbody tr')].map(tr => {
-        const sel = tr.querySelector('select[data-rf=deliver_format]');
-        return tr.querySelector('.pubin').value + ': ' + (sel ? sel.value + ' of [' + [...sel.options].map(o => o.value) + ']' : tr.children[6].querySelector('b').textContent) + (tr.querySelector('.flag') ? ' NOT-MP4' : '');
+    rv = pg.evaluate("""() => [...document.querySelectorAll('#reviewBody input.pubin')].map(p => {
+        const id = p.dataset.ru;
+        const sel = document.querySelector('#reviewBody select[data-rf=deliver_format][data-ru="' + id + '"]');
+        return p.value + ': ' + (sel ? sel.value + ' of [' + [...sel.options].map(o => o.value) + ']' : 'single');
     })""")
+    print('compare table:', pg.eval_on_selector_all('#reviewBody table.cmp tr', 'rows => rows.map(r => r.querySelector("th").textContent + (r.classList.contains("diff") ? "*" : "") + " x" + (r.children.length - 1))'))
     print('review deliver-as:', rv)
     print('media type options:', pg.eval_on_selector('#reviewBody select[data-rf=media_type]', 'e => [...e.options].map(o => o.value)'), '| header:', 'MEDIA TYPE' in pg.inner_text('#reviewBody thead').upper())
-    nyt = pg.locator('#reviewBody tr').filter(has=pg.locator('div.muted', has_text='Box'))
-    nyt.locator('select[data-rf=media_type]').select_option('HTML'); pg.wait_for_timeout(200)
-    nyt = pg.locator('#reviewBody tr').filter(has=pg.locator('div.muted', has_text='Box'))
-    print('NYT as HTML -> build type:', nyt.locator('select[data-rf=build_type]').input_value(), '| groups:', pg.eval_on_selector_all('#reviewBody .group-h .t', 'els => els.map(e => e.textContent)'), '|', pg.inner_text('#reviewLede'))
-    nyt.locator('select[data-rf=media_type]').select_option('Static'); pg.wait_for_timeout(200)
-    print('back to Static -> build type:', pg.locator('#reviewBody tr').filter(has=pg.locator('div.muted', has_text='Box')).locator('select[data-rf=build_type]').input_value())
+    nyt_id = pg.get_attribute('#reviewBody table.cmp input.pubin[value="NYT"]', 'data-ru')
+    pg.select_option(f'#reviewBody select[data-rf=media_type][data-ru="{nyt_id}"]', 'HTML'); pg.wait_for_timeout(200)
+    print('NYT as HTML -> build type:', pg.input_value(f'#reviewBody select[data-rf=build_type][data-ru="{nyt_id}"]'), '| groups:', pg.eval_on_selector_all('#reviewBody .group-h .t', 'els => els.map(e => e.textContent)'), '|', pg.inner_text('#reviewLede'))
+    pg.select_option(f'#reviewBody select[data-rf=media_type][data-ru="{nyt_id}"]', 'Static'); pg.wait_for_timeout(200)
+    print('back to Static -> build type:', pg.input_value(f'#reviewBody select[data-rf=build_type][data-ru="{nyt_id}"]'), '| merged again:', pg.locator('#reviewBody table.cmp').count())
     hulu = pg.locator('#reviewBody input.pubin[value="Hulu"]')
     hulu.click(); hulu.fill('Hulu Ads'); hulu.press('Tab'); pg.wait_for_timeout(200)
     print('review publisher edit:', pg.eval_on_selector_all('#reviewBody input.pubin', 'els => els.map(e => e.value)'))
@@ -93,6 +94,7 @@ with sync_playwright() as p:
     pg.locator('#reviewBody input[data-rf=reviewed]').nth(2).check(); pg.wait_for_timeout(150)
     print('reviewed rows:', pg.locator('#reviewBody tr.reviewed').count(), '|', pg.inner_text('#reviewLede .rv-count'))
     pg.screenshot(path=os.path.join(HERE, 'out-review.png'), full_page=True)
+    pg.locator('#reviewBody .group').first.screenshot(path=os.path.join(HERE, 'out-compare.png'))
     pg.click('#rvSave'); pg.wait_for_selector('.summary', timeout=20000); pg.wait_for_timeout(600)
 
     print('chips:', pg.eval_on_selector_all('.toolbar .chip', 'els => els.map(e => e.childNodes[0].textContent)'))
