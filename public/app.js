@@ -161,7 +161,12 @@
       const st = raw.builds[Store.keyFor(g.build_id)];
       if (st && Array.isArray(st.edits) && st.edits.length) editsFor[g.build_id] = st.edits;
     });
-    return units.map(u => {
+    // Same order as every other list: Video, HTML, Static; smallest to largest; shortest first.
+    const rank = (u) => (/video/i.test(u.media_type) || u.build_type === 'video') ? 0 : ((/^html/i.test(u.media_type) || u.build_type === 'html5') ? 1 : 2);
+    const area = (u) => { const d = HWH.parseDims(u.dimensions) || HWH.parseDims(u.ad_unit_size); return d ? Number(d.split('x')[0]) * Number(d.split('x')[1]) : Infinity; };
+    const ordered = units.slice().sort((a, b) => rank(a) - rank(b) || area(a) - area(b) ||
+      HWH.parseSeconds(a.length) - HWH.parseSeconds(b.length) || String(a.publisher).localeCompare(String(b.publisher)));
+    return ordered.map(u => {
       const edits = editsFor[u.build_id];
       if (!edits) return u;
       const v = Object.assign({}, u, { _edited: [] });

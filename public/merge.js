@@ -249,7 +249,8 @@ function hwhShared_() {
       flags: flags.join('\n'),
       merge_notes: info.join('\n'),
       parser_notes: parserNotes.join('\n'),
-      _sort: [id.indexOf('unsized ') === 0 ? 1 : 0, mt === 'Video' ? 1 : 0, fam, -(dims ? Number(dims.split('x')[0]) * Number(dims.split('x')[1]) : 0), secs]
+      // List order everywhere: Video, then HTML, then Static; smallest to largest; shortest first.
+      _sort: [id.indexOf('unsized ') === 0 ? 1 : 0, mt === 'Video' ? 0 : (fam === 'html5' ? 1 : 2), dims ? Number(dims.split('x')[0]) * Number(dims.split('x')[1]) : Infinity, secs]
     };
   }
 
