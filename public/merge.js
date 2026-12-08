@@ -99,6 +99,7 @@ function hwhShared_() {
 
   /** The most common accepted format for this kind of build: MP4 for video when allowed. */
   function pickFormat(list, fam) {
+    if (!list.length && fam === 'html5') return 'html';   // HTML units are always delivered as HTML5
     var pref = PREFER[fam] || [];
     for (var i = 0; i < pref.length; i++) if (list.indexOf(pref[i]) >= 0) return pref[i];
     for (var k in PREFER) {

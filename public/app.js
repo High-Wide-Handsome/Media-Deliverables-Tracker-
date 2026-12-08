@@ -1128,7 +1128,7 @@
     let h = '';
     const issues = r.issues || [];
     if (r.notes || issues.length) {
-      h += `<div class="note claude-sum"><b>From Claude</b>${r.notes ? `<p>${esc(r.notes)}</p>` : ''}${issues.length
+      h += `<div class="note claude-sum"><b>Summary</b>${r.notes ? `<p>${esc(r.notes)}</p>` : ''}${issues.length
         ? `<div class="sum-h">${issues.length} thing${issues.length === 1 ? '' : 's'} to check</div><ol>${issues.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}</div>`;
     }
     if (r.warnings && r.warnings.length) h += `<div class="note" style="border-color:var(--amber)">${esc(r.warnings.join('\n'))}</div>`;
