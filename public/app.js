@@ -1086,7 +1086,7 @@
       ['Build type', u => rvSel(u, 'build_type', ['image', 'html5', 'video', 'other']), u => u.build_type],
       ['CTA', u => esc(u.cta) || '—', u => u.cta],
       opts.conflict
-        ? ['Decision', u => `<div class="decide-btns"><button class="btn sm keep" data-keep="${esc(u.id)}">Keep this one</button><button class="btn sm" data-drop="${esc(u.id)}">Remove</button></div>`, null, 'decide']
+        ? ['Decision', u => `<div class="decide-btns"><button class="btn sm choice ${u.decision === 'keep' ? 'keep-on' : ''}" data-keep="${esc(u.id)}" aria-pressed="${u.decision === 'keep'}">${u.decision === 'keep' ? '✓ Keeping' : 'Keep'}</button><button class="btn sm choice ${u.decision === 'remove' ? 'rm-on' : ''}" data-drop="${esc(u.id)}" aria-pressed="${u.decision === 'remove'}">${u.decision === 'remove' ? 'Removed · undo' : 'Remove'}</button></div>`, null, 'decide']
         : ['Build', u => variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`), u => u.variant],
       ['Parser note', u => `<div class="note-cell">${esc(u.note) || '—'}</div>`, null],
       ['Reviewed', rvCheck, null]
@@ -1094,7 +1094,7 @@
     return `<table class="cmp"><tbody>${rows.map((r, i) => {
       const diff = r[2] && !same(us.map(r[2]));
       return `<tr class="${diff ? 'diff' : ''} ${r[3] || ''}"><th scope="row">${r[0]}</th>${us.map(u =>
-        `<td class="${u.reviewed ? 'rvcol' + (i === 0 ? ' first' : '') : ''}">${r[1](u)}</td>`).join('')}</tr>`;
+        `<td class="${u.reviewed ? 'rvcol' + (i === 0 ? ' first' : '') : ''}${u.decision === 'remove' ? ' rmcol' : ''}">${r[1](u)}</td>`).join('')}</tr>`;
     }).join('')}</tbody></table>`;
   }
 
@@ -1132,28 +1132,32 @@
       : 'a:' + [u.publisher, u.placement, HWH.parseDims(u.dimensions) || HWH.parseDims(u.ad_unit_size) || u.ad_unit_size,
           HWH.parseSeconds(u.length), u.media_type, u.platform].map(x => String(x == null ? '' : x).trim().toLowerCase()).join('|');
     const map = new Map();
-    units.forEach(u => { if (u.conflict_ok) return; const k = keyOf(u); if (!map.has(k)) map.set(k, []); map.get(k).push(u); });
-    return [...map.entries()].filter(([, us]) => us.length > 1).map(([k, us]) => ({ key: k, units: us }));
+    units.forEach(u => { const k = keyOf(u); if (!map.has(k)) map.set(k, []); map.get(k).push(u); });
+    return [...map.entries()].filter(([, us]) => us.length > 1).map(([k, us]) => ({
+      key: k, units: us, resolved: us.every(u => u.decision) && us.some(u => u.decision === 'keep')
+    }));
   }
 
   function renderReview() {
     const r = S.review;
     const conflicts = conflictGroups(r.units);
     const inConflict = new Set(conflicts.flatMap(c => c.units.map(u => u.id)));
-    const groups = HWH.groupUnits(r.units);
+    const live = r.units.filter(u => u.decision !== 'remove');
+    const groups = HWH.groupUnits(live);
     const current = S.data.builds.map(b => Object.assign({}, b));
     const diff = HWH.diffBuilds(current, groups);
     const byId = Object.fromEntries(r.units.map(u => [u.id, u]));
-    const open = (g) => !g.unit_ids.some(id => inConflict.has(id));
-    const merged = groups.filter(g => g.unit_count > 1 && open(g));
-    const single = groups.filter(g => g.unit_count === 1 && open(g));
+    const listGroups = HWH.groupUnits(live.filter(u => !inConflict.has(u.id)));
+    const merged = listGroups.filter(g => g.unit_count > 1);
+    const single = listGroups.filter(g => g.unit_count === 1);
+    const openConflicts = conflicts.filter(c => !c.resolved).length;
     const attention = single.filter(g => g.flags || g.parser_notes);
     const plain = single.filter(g => !(g.flags || g.parser_notes));
 
-    const done = r.units.filter(u => u.reviewed).length;
-    $('#reviewLede').innerHTML = esc(`Read ${r.docNames.length} document${r.docNames.length === 1 ? '' : 's'}: found ${r.units.length} placements, which come to ${groups.length} builds. Nothing is saved until you click Save.`) +
-      ` <span class="rv-count">${done} of ${r.units.length} reviewed.</span>` +
-      (conflicts.length ? ` <span class="rv-conflicts">${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'} to resolve.</span>` : '');
+    const done = live.filter(u => u.reviewed).length;
+    $('#reviewLede').innerHTML = esc(`Read ${r.docNames.length} document${r.docNames.length === 1 ? '' : 's'}: found ${live.length} placements, which come to ${groups.length} builds. Nothing is saved until you click Save.`) +
+      ` <span class="rv-count">${done} of ${live.length} reviewed.</span>` +
+      (openConflicts ? ` <span class="rv-conflicts">${openConflicts} conflict${openConflicts === 1 ? '' : 's'} to resolve.</span>` : '');
 
     let h = '';
     const issues = r.issues || [];
@@ -1179,14 +1183,17 @@
           : `<table class="sub">${UNIT_HEAD}<tbody>${g.unit_ids.map(id => unitRow(byId[id])).join('')}</tbody></table>`}</div></div>`;
 
     if (conflicts.length) {
-      h += `<div class="section-h" style="color:var(--amber)">Conflicts to resolve · ${conflicts.length}</div>
-        <p class="muted" style="font-size:13px;margin:-4px 0 10px">The documents list these more than once with different specs. Compare the versions side by side, then keep the right one. Choose “Keep both” only if they really are separate deliverables.</p>`;
+      h += `<div class="section-h" style="color:var(--amber)">Conflicts to resolve · ${openConflicts} of ${conflicts.length} open</div>
+        <p class="muted" style="font-size:13px;margin:-4px 0 10px">The documents list these more than once with different specs. Mark each version Keep or Remove; versions marked Remove are dropped when you click Save. Choose “Keep both” only if they really are separate deliverables.</p>`;
       h += conflicts.map(c => {
         const u0 = c.units[0];
         const sp = shortPlacement(u0);
         const title = [u0.publisher + (sp ? ' / ' + sp : ''), HWH.parseDims(u0.dimensions) || u0.ad_unit_size, u0.length].filter(x => String(x || '').trim()).join(' · ');
-        return `<div class="group conflict"><div class="group-h"><span class="t">${esc(title)}</span>
-          <span class="d">Listed ${c.units.length} times <button class="btn sm" data-keepall="${esc(c.units.map(u => u.id).join(','))}" style="margin-left:8px">Keep both</button></span></div>
+        const state = c.resolved
+          ? `<span class="cstate done">Resolved · keeping ${c.units.filter(u => u.decision === 'keep').length} of ${c.units.length}</span>`
+          : `<span class="cstate open">Choose which to keep</span>`;
+        return `<div class="group conflict ${c.resolved ? 'resolved' : ''}"><div class="group-h"><span class="t">${esc(title)}</span>
+          <span class="d">${state}Listed ${c.units.length} times <button class="btn sm" data-keepall="${esc(c.units.map(u => u.id).join(','))}" style="margin-left:8px">Keep ${c.units.length === 2 ? 'both' : 'all'}</button></span></div>
           <div style="overflow-x:auto">${compareTable(c.units, { conflict: true })}</div></div>`;
       }).join('');
     }
@@ -1241,27 +1248,16 @@
     const drop = e.target.closest('[data-drop]');
     const all = e.target.closest('[data-keepall]');
     if (!keep && !drop && !all) return;
-    const groupOf = (id) => conflictGroups(r.units).find(c => c.units.some(u => u.id === id));
+    // Choices are only marked here; versions marked Remove are dropped on Save. The card stays put.
     if (keep) {
-      const c = groupOf(keep.dataset.keep);
-      if (!c) return;
-      const gone = new Set(c.units.filter(u => u.id !== keep.dataset.keep).map(u => u.id));
-      r.units = r.units.filter(u => !gone.has(u.id));
-      const kept = r.units.find(u => u.id === keep.dataset.keep);
-      if (kept) kept.conflict_ok = true;
-      toast('Kept one version; ' + gone.size + ' removed.');
+      const u = r.units.find(x => x.id === keep.dataset.keep);
+      if (u) u.decision = u.decision === 'keep' ? '' : 'keep';
     } else if (drop) {
-      const c = groupOf(drop.dataset.drop);
-      r.units = r.units.filter(u => u.id !== drop.dataset.drop);
-      if (c) {
-        const left = c.units.filter(u => u.id !== drop.dataset.drop);
-        if (left.length === 1) left[0].conflict_ok = true;
-      }
-      toast('Version removed.');
+      const u = r.units.find(x => x.id === drop.dataset.drop);
+      if (u) u.decision = u.decision === 'remove' ? '' : 'remove';
     } else {
       const ids = new Set(all.dataset.keepall.split(','));
-      r.units.forEach(u => { if (ids.has(u.id)) u.conflict_ok = true; });
-      toast('Kept both as separate deliverables.');
+      r.units.forEach(u => { if (ids.has(u.id)) u.decision = 'keep'; });
     }
     renderReview();
   });
@@ -1274,9 +1270,9 @@
 
   $('#rvSave').addEventListener('click', async () => {
     const r = S.review;
-    const openConflicts = conflictGroups(r.units).length;
+    const openConflicts = conflictGroups(r.units).filter(c => !c.resolved).length;
     if (openConflicts) {
-      const go = await ask({ title: openConflicts + ' conflict' + (openConflicts === 1 ? '' : 's') + ' not resolved', text: 'Every version will be saved to the tracker. You can still remove the extras there later.', ok: 'Save anyway', cancel: 'Go back' });
+      const go = await ask({ title: openConflicts + ' conflict' + (openConflicts === 1 ? '' : 's') + ' not resolved', text: 'Versions you haven\'t marked will all be saved to the tracker. You can still remove extras there later.', ok: 'Save anyway', cancel: 'Go back' });
       if (!go) return;
     }
     busy(true, 'Saving to the tracker…');
@@ -1289,7 +1285,7 @@
       for (const g of (r.refreshed || [])) await Store.setSourceText(S.cid, g.id, g);
       for (const id of r.removeIds) await Store.setSourceStatus(S.cid, id, 'Removed');
       busy(true, 'Saving the plan…');
-      const saved = await savePlanUnits(r.units, true);
+      const saved = await savePlanUnits(r.units.filter(u => u.decision !== 'remove'), true);
 
       // Tidy: progress records for builds that left the plan and that nobody touched.
       const keys = new Set(HWH.groupUnits(saved).map(g => Store.keyFor(g.build_id)));

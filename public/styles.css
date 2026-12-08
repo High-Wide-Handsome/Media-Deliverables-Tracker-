@@ -289,3 +289,15 @@
   .pubcell .pubin { field-sizing: content; padding-left: 5px; padding-right: 3px; }
   @supports (field-sizing: content) { .pubcell .pubin { width: auto !important; min-width: 3ch; } }
   .pubcell { gap: 0 3px; }
+
+  /* Conflict decisions: marked, applied on Save */
+  .btn.choice { background: var(--field); }
+  .btn.choice.keep-on { background: var(--pink); color: var(--pink-ink); border-color: var(--pink); font-weight: 600; }
+  .btn.choice.rm-on { background: #5f5f5f; color: #fff; border-color: #5f5f5f; font-weight: 600; }
+  .cmp td.rmcol { opacity: 0.45; }
+  .cmp td.rmcol .pubcell { text-decoration: line-through; }
+  .cmp tr.decide td.rmcol { opacity: 1; }
+  .cstate { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; margin-right: 6px; }
+  .cstate.open { background: var(--amber-wash); color: var(--amber); }
+  .cstate.done { background: #e3f1e6; color: var(--green); }
+  .group.conflict.resolved { border-color: var(--line); background: var(--panel-2); }
