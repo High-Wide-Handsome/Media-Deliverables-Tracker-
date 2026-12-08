@@ -853,6 +853,7 @@
   });
 
   document.addEventListener('input', (e) => {
+    if (e.target.classList && e.target.classList.contains('pubin')) e.target.style.width = (Math.max(4, e.target.value.length) + 1) + 'ch';
     if (e.target.id === 'search') {
       S.q = e.target.value;
       const pos = e.target.selectionStart;
@@ -1035,6 +1036,7 @@
         const o = {};
         PLAN_FIELDS.forEach(f => { o[f] = u[f] == null ? '' : String(u[f]); });
         o.source = u.source_files || '';
+        o.conflict_group = u.conflict_group || '';
         o.id = newId() + Math.random().toString(36).slice(2, 5);
         o.variant = '';
         return o;
@@ -1055,18 +1057,26 @@
   // Review-screen fields, shared by the row layout and the side-by-side comparison.
   const rvInp = (u, k, cls) => `<input class="${cls || ''}" data-ru="${esc(u.id)}" data-rf="${k}" value="${esc(u[k])}" aria-label="${k.replace('_', ' ')}">`;
   const rvSel = (u, k, opts) => `<select data-ru="${esc(u.id)}" data-rf="${k}" aria-label="${k.replace('_', ' ')}">${opts.map(o => `<option ${o === u[k] ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
-  const rvPub = (u) => `<input class="pubin" data-ru="${esc(u.id)}" data-rf="publisher" value="${esc(u.publisher)}" placeholder="Publisher" aria-label="Publisher" title="Click to edit the publisher">`;
+  const rvPub = (u) => `<input class="pubin" data-ru="${esc(u.id)}" data-rf="publisher" value="${esc(u.publisher)}" style="width:${Math.max(4, String(u.publisher || '').length) + 1}ch" placeholder="Publisher" aria-label="Publisher" title="Click to edit the publisher">`;
+  /** Placement name without the publisher repeated at its start: "Trade Desk HTML" → "HTML". */
+  const shortPlacement = (u) => {
+    const pl = String(u.placement || '').trim(), pub = String(u.publisher || '').trim();
+    const rest = pub && pl.toLowerCase().startsWith(pub.toLowerCase()) ? pl.slice(pub.length).replace(/^[\s\-–—·:|/]+/, '') : pl;
+    return rest;
+  };
+  /** One bold line: editable publisher / placement. */
+  const rvPubCell = (u) => { const pl = shortPlacement(u); return `<div class="pubcell">${rvPub(u)}${pl ? `<span class="sep">/</span><span title="${esc(u.placement)}">${esc(pl)}</span>` : ''}</div>`; };
   const rvCheck = (u) => `<input type="checkbox" class="box" data-ru="${esc(u.id)}" data-rf="reviewed" ${u.reviewed ? 'checked' : ''} aria-label="Reviewed ${esc(u.publisher + ' ' + u.placement)}">`;
 
   /**
    * Merged placements side by side: one field per row, one placement per column,
    * and rows where the placements disagree tinted so they're quick to check.
    */
-  function compareTable(us) {
+  function compareTable(us, opts) {
+    opts = opts || {};
     const same = (vals) => new Set(vals.map(v => String(v == null ? '' : v).trim().toLowerCase())).size <= 1;
     const rows = [
-      ['Publisher', rvPub, null, 'head'],
-      ['Placement', u => `<span class="muted">${esc(u.placement) || '—'}</span>`, null],
+      ['Publisher / placement', rvPubCell, null, 'head'],
       ['Media type', u => rvSel(u, 'media_type', ['Static', 'HTML', 'Video']), u => u.media_type],
       ['Length', u => rvInp(u, 'length', 's'), u => HWH.parseSeconds(u.length)],
       ['Ratio', u => rvInp(u, 'ratio', 's'), u => u.ratio],
@@ -1075,7 +1085,9 @@
       ['Deliver as', reviewDeliver, u => HWH.deliverFormat(u)],
       ['Build type', u => rvSel(u, 'build_type', ['image', 'html5', 'video', 'other']), u => u.build_type],
       ['CTA', u => esc(u.cta) || '—', u => u.cta],
-      ['Build', u => variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`), u => u.variant],
+      opts.conflict
+        ? ['Decision', u => `<div class="decide-btns"><button class="btn sm keep" data-keep="${esc(u.id)}">Keep this one</button><button class="btn sm" data-drop="${esc(u.id)}">Remove</button></div>`, null, 'decide']
+        : ['Build', u => variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`), u => u.variant],
       ['Parser note', u => `<div class="note-cell">${esc(u.note) || '—'}</div>`, null],
       ['Reviewed', rvCheck, null]
     ];
@@ -1089,7 +1101,7 @@
   function unitRow(u) {
     const inp = (k, cls) => rvInp(u, k, cls);
     const sel = (k, opts) => rvSel(u, k, opts);
-    return `<tr class="${u.reviewed ? 'reviewed' : ''}"><td><input class="pubin" data-ru="${esc(u.id)}" data-rf="publisher" value="${esc(u.publisher)}" placeholder="Publisher" aria-label="Publisher" title="Click to edit the publisher"><div class="muted" style="font-size:12px">${esc(u.placement)}</div></td>
+    return `<tr class="${u.reviewed ? 'reviewed' : ''}"><td>${rvPubCell(u)}</td>
       <td>${sel('media_type', ['Static', 'HTML', 'Video'])}</td><td>${inp('length', 's')}</td><td>${inp('ratio', 's')}</td>
       <td>${inp('dimensions', 'w')}</td><td>${inp('max_weight', 's')}</td>
       <td>${reviewDeliver(u)}</td>
@@ -1110,20 +1122,38 @@
   }
   const UNIT_HEAD = `<thead><tr><th>Publisher / placement</th><th>Media type</th><th>Length</th><th>Ratio</th><th>Dimensions</th><th>Max weight</th><th>Deliver as</th><th>Build type</th><th>Build</th><th>Parser note</th><th class="c">Reviewed</th></tr></thead>`;
 
+  /**
+   * Versions of the same deliverable whose specs conflict: units Claude tagged with the
+   * same conflict_group, plus repeats it didn't tag (same publisher, placement, size,
+   * length and platform). Groups the reviewer has resolved drop out.
+   */
+  function conflictGroups(units) {
+    const keyOf = (u) => u.conflict_group ? 'g:' + String(u.conflict_group).toLowerCase()
+      : 'a:' + [u.publisher, u.placement, HWH.parseDims(u.dimensions) || HWH.parseDims(u.ad_unit_size) || u.ad_unit_size,
+          HWH.parseSeconds(u.length), u.media_type, u.platform].map(x => String(x == null ? '' : x).trim().toLowerCase()).join('|');
+    const map = new Map();
+    units.forEach(u => { if (u.conflict_ok) return; const k = keyOf(u); if (!map.has(k)) map.set(k, []); map.get(k).push(u); });
+    return [...map.entries()].filter(([, us]) => us.length > 1).map(([k, us]) => ({ key: k, units: us }));
+  }
+
   function renderReview() {
     const r = S.review;
+    const conflicts = conflictGroups(r.units);
+    const inConflict = new Set(conflicts.flatMap(c => c.units.map(u => u.id)));
     const groups = HWH.groupUnits(r.units);
     const current = S.data.builds.map(b => Object.assign({}, b));
     const diff = HWH.diffBuilds(current, groups);
     const byId = Object.fromEntries(r.units.map(u => [u.id, u]));
-    const merged = groups.filter(g => g.unit_count > 1);
-    const single = groups.filter(g => g.unit_count === 1);
+    const open = (g) => !g.unit_ids.some(id => inConflict.has(id));
+    const merged = groups.filter(g => g.unit_count > 1 && open(g));
+    const single = groups.filter(g => g.unit_count === 1 && open(g));
     const attention = single.filter(g => g.flags || g.parser_notes);
     const plain = single.filter(g => !(g.flags || g.parser_notes));
 
     const done = r.units.filter(u => u.reviewed).length;
     $('#reviewLede').innerHTML = esc(`Read ${r.docNames.length} document${r.docNames.length === 1 ? '' : 's'}: found ${r.units.length} placements, which come to ${groups.length} builds. Nothing is saved until you click Save.`) +
-      ` <span class="rv-count">${done} of ${r.units.length} reviewed.</span>`;
+      ` <span class="rv-count">${done} of ${r.units.length} reviewed.</span>` +
+      (conflicts.length ? ` <span class="rv-conflicts">${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'} to resolve.</span>` : '');
 
     let h = '';
     const issues = r.issues || [];
@@ -1148,6 +1178,18 @@
           ? compareTable(g.unit_ids.map(id => byId[id]))
           : `<table class="sub">${UNIT_HEAD}<tbody>${g.unit_ids.map(id => unitRow(byId[id])).join('')}</tbody></table>`}</div></div>`;
 
+    if (conflicts.length) {
+      h += `<div class="section-h" style="color:var(--amber)">Conflicts to resolve · ${conflicts.length}</div>
+        <p class="muted" style="font-size:13px;margin:-4px 0 10px">The documents list these more than once with different specs. Compare the versions side by side, then keep the right one. Choose “Keep both” only if they really are separate deliverables.</p>`;
+      h += conflicts.map(c => {
+        const u0 = c.units[0];
+        const sp = shortPlacement(u0);
+        const title = [u0.publisher + (sp ? ' / ' + sp : ''), HWH.parseDims(u0.dimensions) || u0.ad_unit_size, u0.length].filter(x => String(x || '').trim()).join(' · ');
+        return `<div class="group conflict"><div class="group-h"><span class="t">${esc(title)}</span>
+          <span class="d">Listed ${c.units.length} times <button class="btn sm" data-keepall="${esc(c.units.map(u => u.id).join(','))}" style="margin-left:8px">Keep both</button></span></div>
+          <div style="overflow-x:auto">${compareTable(c.units, { conflict: true })}</div></div>`;
+      }).join('');
+    }
     if (merged.length) {
       h += `<div class="section-h">Merged builds · ${merged.length}</div>
         <p class="muted" style="font-size:13px;margin:-4px 0 10px">These placements share dimensions, media type, length and file type, so each group is built once to the strictest spec. They sit side by side so you can compare them; rows where they differ are tinted. If a placement needs its own version, set its Build to “Separate build”.</p>`;
@@ -1192,6 +1234,38 @@
     renderReview();
   });
 
+  $('#reviewBody').addEventListener('click', e => {
+    const r = S.review;
+    if (!r) return;
+    const keep = e.target.closest('[data-keep]');
+    const drop = e.target.closest('[data-drop]');
+    const all = e.target.closest('[data-keepall]');
+    if (!keep && !drop && !all) return;
+    const groupOf = (id) => conflictGroups(r.units).find(c => c.units.some(u => u.id === id));
+    if (keep) {
+      const c = groupOf(keep.dataset.keep);
+      if (!c) return;
+      const gone = new Set(c.units.filter(u => u.id !== keep.dataset.keep).map(u => u.id));
+      r.units = r.units.filter(u => !gone.has(u.id));
+      const kept = r.units.find(u => u.id === keep.dataset.keep);
+      if (kept) kept.conflict_ok = true;
+      toast('Kept one version; ' + gone.size + ' removed.');
+    } else if (drop) {
+      const c = groupOf(drop.dataset.drop);
+      r.units = r.units.filter(u => u.id !== drop.dataset.drop);
+      if (c) {
+        const left = c.units.filter(u => u.id !== drop.dataset.drop);
+        if (left.length === 1) left[0].conflict_ok = true;
+      }
+      toast('Version removed.');
+    } else {
+      const ids = new Set(all.dataset.keepall.split(','));
+      r.units.forEach(u => { if (ids.has(u.id)) u.conflict_ok = true; });
+      toast('Kept both as separate deliverables.');
+    }
+    renderReview();
+  });
+
   $('#rvBack').addEventListener('click', () => {
     $('#reviewScrim').classList.remove('open');
     $('#uploadScrim').classList.add('open');
@@ -1200,6 +1274,11 @@
 
   $('#rvSave').addEventListener('click', async () => {
     const r = S.review;
+    const openConflicts = conflictGroups(r.units).length;
+    if (openConflicts) {
+      const go = await ask({ title: openConflicts + ' conflict' + (openConflicts === 1 ? '' : 's') + ' not resolved', text: 'Every version will be saved to the tracker. You can still remove the extras there later.', ok: 'Save anyway', cancel: 'Go back' });
+      if (!go) return;
+    }
     busy(true, 'Saving to the tracker…');
     const before = new Set(S.data.builds.map(b => b.key));
     try {

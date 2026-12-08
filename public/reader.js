@@ -10,7 +10,7 @@ var Reader = (function () {
   var MAX_IMAGES = 20;     // images per read, matched on the server
 
   var FIELDS = ['publisher', 'placement', 'ad_unit_size', 'media_type', 'length', 'platform', 'dimensions', 'ratio',
-    'max_weight', 'file_format', 'build_type', 'creative_guidelines', 'cta', 'other_info', 'source_files', 'note'];
+    'max_weight', 'file_format', 'build_type', 'creative_guidelines', 'cta', 'other_info', 'source_files', 'note', 'conflict_group'];
 
   function clean(u) {
     var out = {};

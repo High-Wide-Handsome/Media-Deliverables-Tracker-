@@ -10,6 +10,7 @@ module.exports = [
   'Return one unit per distinct deliverable on the plan: one per publisher × placement × size × video length.',
   '- If a placement accepts several sizes and the plan buys them all (or does not say), return one unit per size.',
   '- If the same placement repeats across flight lines or dates with identical specs, return it once.',
+'- If the same placement appears more than once with conflicting specs (for example two rows with different max weights or formats), return every version as its own unit. Never choose one yourself. Give those units the same conflict_group (any short label, e.g. "yt-1920") and say in note what differs. Leave conflict_group empty for every other unit.',
   '- If spec sheets describe placements that are not on the plan, leave them out. If no media plan was provided, return every unit the spec sheets describe.',
   '- Do not merge different placements that share a size. The app does its own merging.',
   '',
@@ -30,6 +31,7 @@ module.exports = [
   '- other_info: anything else the team needs, one item per line: frame rate, bitrate, audio specs, click-through or tracking requirements, flight dates, due dates.',
   '- source_files: names of the documents this unit came from, comma-separated.',
   '- note: a short note on anything ambiguous or inferred; empty if none.',
+'- conflict_group: shared label for versions of the same placement whose specs conflict; empty otherwise.',
   '',
   'Never invent a value. If a spec is not in the documents, use "" (or "Unknown" for cta).',
   '',
@@ -43,6 +45,6 @@ module.exports = [
 '- Only include a point if someone needs to decide something or it changes what the team builds. Skip observations that are expected or already handled.',
   '',
   'Reply with only one JSON object, no other text:',
-  '{"notes": "...", "issues": ["..."], "units": [{"publisher": "", "placement": "", "ad_unit_size": "", "media_type": "Static", "length": "", "platform": "", "dimensions": "", "ratio": "", "max_weight": "", "file_format": "", "build_type": "image", "creative_guidelines": "", "cta": "Unknown", "other_info": "", "source_files": "", "note": ""}]}',
-  'Every unit has all 16 keys, every value a string. Write line breaks inside a value as \\n.'
+  '{"notes": "...", "issues": ["..."], "units": [{"publisher": "", "placement": "", "ad_unit_size": "", "media_type": "Static", "length": "", "platform": "", "dimensions": "", "ratio": "", "max_weight": "", "file_format": "", "build_type": "image", "creative_guidelines": "", "cta": "Unknown", "other_info": "", "source_files": "", "note": "", "conflict_group": ""}]}',
+  'Every unit has all 17 keys, every value a string. Write line breaks inside a value as \\n.'
 ].join('\n');

@@ -44,6 +44,12 @@
     ];
     units.push(u({ publisher: 'Pinterest', placement: 'Rich pin', ad_unit_size: '300x600', dimensions: '300x600', media_type: 'HTML', file_format: 'HTML5', build_type: 'html5', max_weight: '200KB' }));
     units.push(u({ publisher: 'NYT', placement: 'Leaderboard', ad_unit_size: '728x90', dimensions: '728x90', file_format: 'JPG', max_weight: '150KB' }));
+    if (window.__CONFLICTS) {
+      units.push(u({ publisher: 'YouTube', placement: 'YouTube Video', dimensions: '1920x1080', ratio: '16:9', media_type: 'Video', length: ':15', max_weight: '300MB', file_format: 'MP4', build_type: 'video', conflict_group: 'yt-1920', note: 'Plan row 4 says 300MB MP4.' }));
+      units.push(u({ publisher: 'YouTube', placement: 'YouTube Video', dimensions: '1920x1080', ratio: '16:9', media_type: 'Video', length: ':15', max_weight: '500MB', file_format: 'MP4, MOV', build_type: 'video', conflict_group: 'yt-1920', note: 'Plan row 9 says 500MB MP4 or MOV.' }));
+      units.push(u({ publisher: 'Trade Desk', placement: 'Trade Desk HTML', ad_unit_size: '300x250', dimensions: '300x250', media_type: 'HTML', file_format: 'HTML5', build_type: 'html5', max_weight: '200MB', cta: 'Yes' }));
+      units.push(u({ publisher: 'Trade Desk', placement: 'Trade Desk HTML', ad_unit_size: '300x250', dimensions: '300x250', media_type: 'HTML', file_format: 'HTML5', build_type: 'html5', max_weight: '100MB', cta: 'Yes' }));
+    }
     if (payload.docs.some(d => d.name.includes('Meta'))) units.push(u({ publisher: 'Meta', placement: 'Reels', ad_unit_size: '1080x1920', dimensions: '1080x1920', ratio: '9:16', media_type: 'Video', length: ':30', max_weight: '4GB', file_format: 'MOV', build_type: 'video', cta: 'Yes' }));
     return { data: { notes: all.includes('Tab: Plan') ? 'Read the plan and 4 spec documents: 6 placements across 5 publishers.' : '', issues: ['NYT · Box: no NYT spec sheet; weight taken from the plan notes.', 'Meta · Reels: the specs only accept MOV.'], units } };
   };
