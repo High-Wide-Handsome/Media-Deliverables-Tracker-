@@ -18,6 +18,11 @@ var Reader = (function () {
     out.media_type = /video/i.test(out.media_type) ? 'Video' : (/html|rich/i.test(out.media_type) || out.build_type === 'html5' ? 'HTML' : 'Static');
     if (['image', 'html5', 'video', 'other'].indexOf(out.build_type) < 0) out.build_type = '';
     if (['Yes', 'No', 'Unknown'].indexOf(out.cta) < 0) out.cta = 'Unknown';
+    // Dimensions left blank but the plan gave a pixel size: use it.
+    if (!/\d+\s*[x×X]\s*\d+/.test(out.dimensions)) {
+      var m = /(\d{2,5})\s*(?:px)?\s*[x×X*]\s*(\d{2,5})/.exec(out.ad_unit_size);
+      if (m) out.dimensions = m[1] + 'x' + m[2];
+    }
     return out;
   }
 

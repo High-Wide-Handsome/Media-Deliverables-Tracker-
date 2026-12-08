@@ -10,6 +10,8 @@ with sync_playwright() as p:
     C.start_campaign(pg, [C.D + 'Media Plan.xlsx', C.D + 'ESPN Specs.pdf'])
     pg.click('#upRead'); pg.wait_for_selector('#reviewScrim.open', timeout=20000)
     print('lede:', pg.inner_text('#reviewLede'))
+    meta = pg.get_attribute('#reviewBody input.pubin[value="Meta"]', 'data-ru')
+    print('Meta video dimensions:', pg.input_value(f'#reviewBody input[data-rf=dimensions][data-ru="{meta}"]'))
     print('conflict cards:', pg.eval_on_selector_all('#reviewBody .group.conflict .group-h .t', 'els => els.map(e => e.textContent)'))
     print('diff rows in first card:', pg.eval_on_selector_all('#reviewBody .group.conflict >> nth=0 >> tr.diff th', 'els => els.map(e => e.textContent)'))
     pg.locator('#reviewBody .group.conflict').first.screenshot(path=os.path.join(C.HERE, 'out-conflict.png'))
