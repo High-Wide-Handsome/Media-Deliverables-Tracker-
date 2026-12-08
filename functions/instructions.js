@@ -11,6 +11,7 @@ module.exports = [
   '- If a placement accepts several sizes and the plan buys them all (or does not say), return one unit per size.',
   '- If the same placement repeats across flight lines or dates with identical specs, return it once.',
 '- If the same placement appears more than once with conflicting specs (for example two rows with different max weights or formats), return every version as its own unit. Never choose one yourself. Give those units the same conflict_group (any short label, e.g. "yt-1920") and say in note what differs. Leave conflict_group empty for every other unit.',
+'- Rows for the same publisher, ad unit size and media type whose specs differ also count as conflicting versions, even when their placement names differ: for example a 728x90 listed once at 728x90 and once at 2x (1456x180). Return both with the same conflict_group.',
   '- If spec sheets describe placements that are not on the plan, leave them out. If no media plan was provided, return every unit the spec sheets describe.',
   '- Do not merge different placements that share a size. The app does its own merging.',
   '',

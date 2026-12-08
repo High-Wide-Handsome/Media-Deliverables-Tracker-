@@ -22,7 +22,7 @@
     campaigns: null, campaignsErr: '', stale: false,
     cid: null, raw: null, data: null, campaignErr: '', campaignStale: false, unsubOne: null,
     tab: 'home', filter: 'all', q: '', open: new Set(), showExcluded: false, showArchived: false,
-    pending: [], removeIds: new Set(), review: null, ctl: null
+    pending: [], removeIds: new Set(), review: null, ctl: null, lastReview: {}
   };
 
   /* ---------------- plumbing ---------------- */
@@ -275,7 +275,7 @@
         ${S.canWrite ? `<button class="btn sm" data-restore-campaign="${esc(d.campaign.id)}">Restore campaign</button>` : ''}</div>`;
     }
     h += `<div class="titlebar"><div><div class="eyebrow"><a href="#" style="text-decoration:none">← All campaigns</a></div><h1 id="campName" title="${ro() ? '' : 'Click to rename'}">${esc(d.campaign.name)}</h1></div>
-      <div class="actions">${ro() ? '' : '<button class="btn" id="uploadBtn">⬆ Upload plan &amp; specs</button>'}</div></div>`;
+      <div class="actions">${ro() || !d.units.length ? '' : '<button class="btn" id="backToReview" title="Reopen the review screen to fix something and save again">↩ Back to review</button>'}${ro() ? '' : '<button class="btn" id="uploadBtn">⬆ Upload plan &amp; specs</button>'}</div></div>`;
 
     if (!d.builds.length) {
       h += `<div class="tablewrap"><div class="empty"><h2>No media plan yet</h2>
@@ -403,16 +403,16 @@
       units.forEach(u => {
         h += `<tr><td>${esc(u.publisher)}</td><td>${esc(u.placement)}</td><td>${esc(u.platform)}</td><td class="val">${esc(u.max_weight)}</td>
           <td>${esc(u.file_format)}</td><td>${esc(u.cta)}</td><td class="muted">${esc(u.source)}</td>
-          <td>${variantSelect(u.variant, `data-variant="${esc(u.id)}" ${ro() ? 'disabled' : ''} aria-label="Build for this placement"`)}</td></tr>`;
+          <td>${variantSelect(u.variant, `data-variant="${esc(u.id)}" ${ro() ? 'disabled' : ''} aria-label="Build for this placement"`, units.length === 1)}</td></tr>`;
       });
       h += `</tbody></table></div>`;
     }
     return h + '</td></tr>';
   }
 
-  function variantSelect(v, attr) {
+  function variantSelect(v, attr, solo) {
     v = String(v || '');
-    const opts = [['', 'Shared build'], ['2', 'Separate build 2'], ['3', 'Separate build 3'], ['4', 'Separate build 4']];
+    const opts = [['', solo ? 'Single build' : 'Shared build'], ['2', 'Separate build 2'], ['3', 'Separate build 3'], ['4', 'Separate build 4']];
     return `<select ${attr}>${opts.map(o => `<option value="${o[0]}" ${o[0] === v ? 'selected' : ''}>${o[1]}</option>`).join('')}<option disabled>──────────</option><option value="delete">Remove this deliverable</option></select>`;
   }
 
@@ -806,6 +806,7 @@
     if (o) { const id = o.dataset.open; S.open.has(id) ? S.open.delete(id) : S.open.add(id); render(); return; }
 
     if (t.closest('#uploadBtn') || t.closest('#uploadBtn2')) { openUpload(); return; }
+    if (t.closest('#backToReview')) { reopenReview(); return; }
     if (t.closest('#toggleExcluded')) { S.showExcluded = !S.showExcluded; render(); return; }
     if (t.id === 'campName') { rename(); return; }
 
@@ -1044,6 +1045,7 @@
       busy(false);
       S.review = { units: units, notes: r.notes, issues: r.issues || [], warnings: sheetWarnings.concat(r.warnings), docNames: docs.map(x => x.name), removeIds: [...S.removeIds], fresh: fresh, refreshed: refreshed };
       $('#uploadScrim').classList.remove('open');
+      $('#rvBack').textContent = 'Back';
       renderReview();
       $('#reviewScrim').classList.add('open');
     } catch (err) {
@@ -1054,6 +1056,35 @@
   document.addEventListener('click', e => { if (e.target.id === 'busyStop' && S.ctl) S.ctl.abort(); });
 
   /* ---------------- review ---------------- */
+  /**
+   * Reopens the review screen for the open campaign: exactly as last saved in this
+   * session (removed versions and choices included), or else built from the saved plan.
+   * Saving again replaces the plan; checkboxes, notes and Tracker edits stay with their builds.
+   */
+  function reopenReview() {
+    const d = S.data;
+    if (!d || ro()) return;
+    let review = null;
+    if (S.lastReview[S.cid]) {
+      review = JSON.parse(S.lastReview[S.cid]);
+      // Bring in anything changed on the Tracker since (e.g. a Separate build choice or deliver-as format).
+      const now = Object.fromEntries(d.units.map(u => [u.id, u]));
+      review.units = review.units.map(u => now[u.id] ? Object.assign({}, u, { variant: now[u.id].variant, deliver_format: now[u.id].deliver_format }) : u);
+    } else {
+      const units = d.units.map(u => { const o = {}; PLAN_FIELDS.forEach(f => { o[f] = u[f] == null ? '' : String(u[f]); }); return o; });
+      // Versions kept together on purpose last time shouldn't reopen as conflicts.
+      conflictGroups(units).forEach(c => c.units.forEach(u => { u.decision = 'keep'; }));
+      review = { units: units, notes: '', issues: [], warnings: [], docNames: d.sources.filter(s => s.status === 'Active').map(s => s.name),
+        removeIds: [], fresh: [], refreshed: [] };
+    }
+    review.reopened = true;
+    S.review = review;
+    $('#rvBack').textContent = 'Cancel';
+    renderReview();
+    $('#reviewScrim').scrollTop = 0;
+    $('#reviewScrim').classList.add('open');
+  }
+
   // Review-screen fields, shared by the row layout and the side-by-side comparison.
   const rvInp = (u, k, cls) => `<input class="${cls || ''}" data-ru="${esc(u.id)}" data-rf="${k}" value="${esc(u[k])}" aria-label="${k.replace('_', ' ')}">`;
   const rvSel = (u, k, opts) => `<select data-ru="${esc(u.id)}" data-rf="${k}" aria-label="${k.replace('_', ' ')}">${opts.map(o => `<option ${o === u[k] ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
@@ -1106,7 +1137,7 @@
       <td>${inp('dimensions', 'w')}</td><td>${inp('max_weight', 's')}</td>
       <td>${reviewDeliver(u)}</td>
       <td>${sel('build_type', ['image', 'html5', 'video', 'other'])}</td>
-      <td>${variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`)}</td>
+      <td>${variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`, true)}</td>
       <td class="muted" style="font-size:12px;max-width:220px">${esc(u.note)}</td>
       <td class="rv"><input type="checkbox" class="box" data-ru="${esc(u.id)}" data-rf="reviewed" ${u.reviewed ? 'checked' : ''} aria-label="Reviewed ${esc(u.publisher + ' ' + u.placement)}"></td></tr>`;
   }
@@ -1123,19 +1154,38 @@
   const UNIT_HEAD = `<thead><tr><th>Publisher / placement</th><th>Media type</th><th>Length</th><th>Ratio</th><th>Dimensions</th><th>Max weight</th><th>Deliver as</th><th>Build type</th><th>Build</th><th>Parser note</th><th class="c">Reviewed</th></tr></thead>`;
 
   /**
-   * Versions of the same deliverable whose specs conflict: units Claude tagged with the
-   * same conflict_group, plus repeats it didn't tag (same publisher, placement, size,
-   * length and platform). Groups the reviewer has resolved drop out.
+   * Versions of the same deliverable whose specs conflict:
+   *  - units Claude tagged with the same conflict_group;
+   *  - untagged units from the same publisher with the same ad unit size, media type and
+   *    length, when their delivered size, weight or format differ (e.g. 728x90 and its 2x),
+   *    or when the same placement simply repeats.
+   * Groups stay together while the reviewer decides; resolved = every version marked, one kept.
    */
   function conflictGroups(units) {
-    const keyOf = (u) => u.conflict_group ? 'g:' + String(u.conflict_group).toLowerCase()
-      : 'a:' + [u.publisher, u.placement, HWH.parseDims(u.dimensions) || HWH.parseDims(u.ad_unit_size) || u.ad_unit_size,
-          HWH.parseSeconds(u.length), u.media_type, u.platform].map(x => String(x == null ? '' : x).trim().toLowerCase()).join('|');
-    const map = new Map();
-    units.forEach(u => { const k = keyOf(u); if (!map.has(k)) map.set(k, []); map.get(k).push(u); });
-    return [...map.entries()].filter(([, us]) => us.length > 1).map(([k, us]) => ({
-      key: k, units: us, resolved: us.every(u => u.decision) && us.some(u => u.decision === 'keep')
-    }));
+    const norm = (x) => String(x == null ? '' : x).trim().toLowerCase();
+    const nominal = (u) => HWH.parseDims(u.ad_unit_size) || HWH.parseDims(u.dimensions) || norm(u.ad_unit_size);
+    const spec = (u) => [HWH.parseDims(u.dimensions) || norm(u.dimensions), HWH.parseKB(u.max_weight), HWH.deliverFormat(u)].join('|');
+    const out = [], rest = [], tagged = new Map();
+    units.forEach(u => {
+      if (!u.conflict_group) { rest.push(u); return; }
+      const k = norm(u.conflict_group);
+      if (!tagged.has(k)) tagged.set(k, []);
+      tagged.get(k).push(u);
+    });
+    tagged.forEach((us, k) => { if (us.length > 1) out.push({ key: 'g:' + k, units: us }); else rest.push(us[0]); });
+    const same = new Map();
+    rest.forEach(u => {
+      const k = [u.publisher, nominal(u), HWH.parseSeconds(u.length), u.media_type].map(norm).join('|');
+      if (!same.has(k)) same.set(k, []);
+      same.get(k).push(u);
+    });
+    same.forEach((us, k) => {
+      if (us.length < 2) return;
+      const specsDiffer = new Set(us.map(spec)).size > 1;
+      const repeats = new Set(us.map(u => norm(u.placement) + '|' + norm(u.platform))).size < us.length;
+      if (specsDiffer || repeats) out.push({ key: 'a:' + k, units: us });
+    });
+    return out.map(c => Object.assign(c, { resolved: c.units.every(u => u.decision) && c.units.some(u => u.decision === 'keep') }));
   }
 
   function renderReview() {
@@ -1188,7 +1238,7 @@
       h += conflicts.map(c => {
         const u0 = c.units[0];
         const sp = shortPlacement(u0);
-        const title = [u0.publisher + (sp ? ' / ' + sp : ''), HWH.parseDims(u0.dimensions) || u0.ad_unit_size, u0.length].filter(x => String(x || '').trim()).join(' · ');
+        const title = [u0.publisher + (sp ? ' / ' + sp : ''), HWH.parseDims(u0.ad_unit_size) || HWH.parseDims(u0.dimensions) || u0.ad_unit_size, u0.length].filter(x => String(x || '').trim()).join(' · ');
         const state = c.resolved
           ? `<span class="cstate done">Resolved · keeping ${c.units.filter(u => u.decision === 'keep').length} of ${c.units.length}</span>`
           : `<span class="cstate open">Choose which to keep</span>`;
@@ -1263,6 +1313,11 @@
   });
 
   $('#rvBack').addEventListener('click', () => {
+    if (S.review && S.review.reopened) {   // reopened from the Tracker: just close, nothing changes
+      $('#reviewScrim').classList.remove('open');
+      S.review = null;
+      return;
+    }
     $('#reviewScrim').classList.remove('open');
     $('#uploadScrim').classList.add('open');
     renderUpload();
@@ -1294,6 +1349,8 @@
       }
       busy(false);
       $('#reviewScrim').classList.remove('open');
+      // Keep this review (with removed versions and choices) so "Back to review" can reopen it.
+      S.lastReview[S.cid] = JSON.stringify(Object.assign({}, r, { fresh: [], removeIds: [], refreshed: [] }));
       S.pending = []; S.review = null; S.tab = 'tracker';
       syncCounts();
       setTimeout(() => {
