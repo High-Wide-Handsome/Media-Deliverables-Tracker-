@@ -408,7 +408,7 @@
   function variantSelect(v, attr) {
     v = String(v || '');
     const opts = [['', 'Shared build'], ['2', 'Separate build 2'], ['3', 'Separate build 3'], ['4', 'Separate build 4']];
-    return `<select ${attr}>${opts.map(o => `<option value="${o[0]}" ${o[0] === v ? 'selected' : ''}>${o[1]}</option>`).join('')}<option disabled>──────────</option><option value="delete">Remove this placement</option></select>`;
+    return `<select ${attr}>${opts.map(o => `<option value="${o[0]}" ${o[0] === v ? 'selected' : ''}>${o[1]}</option>`).join('')}<option disabled>──────────</option><option value="delete">Remove this deliverable</option></select>`;
   }
 
   /* ---------------- full plan + documents ---------------- */
@@ -643,8 +643,8 @@
 
   async function deleteUnit(unitId) {
     const units = S.data.units.filter(u => u.id !== unitId);
-    busy(true, 'Removing the placement…');
-    try { await savePlanUnits(units, false); busy(false); syncCounts(); toast('Placement removed.'); } catch (e) { fail(e); }
+    busy(true, 'Removing the deliverable…');
+    try { await savePlanUnits(units, false); busy(false); syncCounts(); toast('Deliverable removed.'); } catch (e) { fail(e); }
   }
 
   /* ---------------- exports: Excel file and Google Sheet ---------------- */
@@ -838,7 +838,7 @@
     if (t.dataset.variant !== undefined && !t.closest('#reviewScrim')) {
       const u = S.data.units.find(x => x.id === t.dataset.variant);
       if (t.value === 'delete') {
-        const ok = await ask({ title: 'Delete this placement?', text: 'It comes off the plan entirely. A new upload will bring it back if it\'s still in the documents.', ok: 'Delete' });
+        const ok = await ask({ title: 'Remove this deliverable?', text: 'It comes off the tracker. A new upload brings it back if it\'s still in the documents.', ok: 'Remove' });
         if (ok) deleteUnit(t.dataset.variant);
         else t.value = u ? u.variant || '' : '';
       } else {
@@ -1169,7 +1169,7 @@
     if (!u) return;
     if (t.dataset.rf === 'variant' && t.value === 'delete') {
       const which = [u.publisher, u.placement, HWH.parseDims(u.dimensions) || u.ad_unit_size, u.length, u.max_weight].filter(x => String(x || '').trim()).join(' · ');
-      const ok = await ask({ title: 'Remove this placement?', text: which + '\n\nIt won\'t be saved to the tracker. Nothing is saved until you click Save.', ok: 'Remove' });
+      const ok = await ask({ title: 'Remove this deliverable?', text: which + '\n\nIt won\'t be saved to the tracker. Nothing is saved until you click Save.', ok: 'Remove' });
       if (ok) S.review.units = S.review.units.filter(x => x.id !== u.id);
       else { t.value = u.variant || ''; return; }
     } else {
