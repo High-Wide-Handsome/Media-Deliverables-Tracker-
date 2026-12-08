@@ -161,10 +161,10 @@
       const st = raw.builds[Store.keyFor(g.build_id)];
       if (st && Array.isArray(st.edits) && st.edits.length) editsFor[g.build_id] = st.edits;
     });
-    // Same order as every other list: Video, HTML, Static; smallest to largest; shortest first.
+    // Same order as every other list: Video, HTML, Static; widest first; shortest video first.
     const rank = (u) => (/video/i.test(u.media_type) || u.build_type === 'video') ? 0 : ((/^html/i.test(u.media_type) || u.build_type === 'html5') ? 1 : 2);
-    const area = (u) => { const d = HWH.parseDims(u.dimensions) || HWH.parseDims(u.ad_unit_size); return d ? Number(d.split('x')[0]) * Number(d.split('x')[1]) : Infinity; };
-    const ordered = units.slice().sort((a, b) => rank(a) - rank(b) || area(a) - area(b) ||
+    const wh = (u) => { const d = HWH.parseDims(u.ad_unit_size) || HWH.parseDims(u.dimensions); return d ? d.split('x').map(Number) : [0, 0]; };
+    const ordered = units.slice().sort((a, b) => rank(a) - rank(b) || wh(b)[0] - wh(a)[0] || wh(b)[1] - wh(a)[1] ||
       HWH.parseSeconds(a.length) - HWH.parseSeconds(b.length) || String(a.publisher).localeCompare(String(b.publisher)));
     return ordered.map(u => {
       const edits = editsFor[u.build_id];
@@ -186,16 +186,19 @@
     });
   }
 
-  /** Tracker order: Video, then HTML, then Static; within each, smallest to largest, then shortest first. */
+  /**
+   * Tracker order: Video, then HTML, then Static; within each, widest first (the first number
+   * of the ad unit size, e.g. 728 in 728x90), then tallest; shortest video first.
+   */
   function sortBuilds(list) {
     const rank = (b) => b.media_type === 'Video' ? 0 : (b.media_type === 'HTML' ? 1 : 2);
-    const area = (b) => {
-      const m = /(\d+)x(\d+)/.exec(String(b.dimensions || b.ad_unit_size || ''));
-      return m ? Number(m[1]) * Number(m[2]) : Infinity;
+    const wh = (b) => {
+      const m = /(\d+)\s*[x×]\s*(\d+)/.exec(String(b.ad_unit_size || '') + ' ' + String(b.dimensions || ''));
+      return m ? [Number(m[1]), Number(m[2])] : [0, 0];
     };
     const secs = (b) => HWH.parseSeconds(b.length);
     return list.slice().sort((a, b) =>
-      rank(a) - rank(b) || area(a) - area(b) || secs(a) - secs(b) || String(a.build_id).localeCompare(String(b.build_id)));
+      rank(a) - rank(b) || wh(b)[0] - wh(a)[0] || wh(b)[1] - wh(a)[1] || secs(a) - secs(b) || String(a.build_id).localeCompare(String(b.build_id)));
   }
 
   function isLive(b) { return b.status !== 'Excluded' && b.status !== 'Not on plan'; }
@@ -1120,9 +1123,9 @@
         ? ['Decision', u => `<div class="decide-btns"><button class="btn sm choice ${u.decision === 'keep' ? 'keep-on' : ''}" data-keep="${esc(u.id)}" aria-pressed="${u.decision === 'keep'}">${u.decision === 'keep' ? '✓ Keeping' : 'Keep'}</button><button class="btn sm choice ${u.decision === 'remove' ? 'rm-on' : ''}" data-drop="${esc(u.id)}" aria-pressed="${u.decision === 'remove'}">${u.decision === 'remove' ? 'Removed · undo' : 'Remove'}</button></div>`, null, 'decide']
         : ['Build', u => variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`), u => u.variant],
       ['Parser note', u => `<div class="note-cell">${esc(u.note) || '—'}</div>`, null],
-      ['Reviewed', rvCheck, null]
+      opts.conflict ? null : ['Reviewed', rvCheck, null]
     ];
-    return `<table class="cmp"><tbody>${rows.map((r, i) => {
+    return `<table class="cmp"><tbody>${rows.filter(Boolean).map((r, i) => {
       const diff = r[2] && !same(us.map(r[2]));
       return `<tr class="${diff ? 'diff' : ''} ${r[3] || ''}"><th scope="row">${r[0]}</th>${us.map(u =>
         `<td class="${u.reviewed ? 'rvcol' + (i === 0 ? ' first' : '') : ''}${u.decision === 'remove' ? ' rmcol' : ''}">${r[1](u)}</td>`).join('')}</tr>`;
@@ -1204,9 +1207,10 @@
     const attention = single.filter(g => g.flags || g.parser_notes);
     const plain = single.filter(g => !(g.flags || g.parser_notes));
 
-    const done = live.filter(u => u.reviewed).length;
+    const reviewable = live.filter(u => !inConflict.has(u.id));   // conflict versions are decided, not ticked
+    const done = reviewable.filter(u => u.reviewed).length;
     $('#reviewLede').innerHTML = esc(`Read ${r.docNames.length} document${r.docNames.length === 1 ? '' : 's'}: found ${live.length} placements, which come to ${groups.length} builds. Nothing is saved until you click Save.`) +
-      ` <span class="rv-count">${done} of ${live.length} reviewed.</span>` +
+      ` <span class="rv-count">${done} of ${reviewable.length} reviewed.</span>` +
       (openConflicts ? ` <span class="rv-conflicts">${openConflicts} conflict${openConflicts === 1 ? '' : 's'} to resolve.</span>` : '');
 
     let h = '';

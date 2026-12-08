@@ -250,8 +250,13 @@ function hwhShared_() {
       flags: flags.join('\n'),
       merge_notes: info.join('\n'),
       parser_notes: parserNotes.join('\n'),
-      // List order everywhere: Video, then HTML, then Static; smallest to largest; shortest first.
-      _sort: [id.indexOf('unsized ') === 0 ? 1 : 0, mt === 'Video' ? 0 : (fam === 'html5' ? 1 : 2), dims ? Number(dims.split('x')[0]) * Number(dims.split('x')[1]) : Infinity, secs]
+      // List order everywhere: Video, then HTML, then Static; within each, widest first (the first
+      // number of the ad unit size, e.g. 728 in 728x90), then tallest; shortest video first.
+      _sort: (function () {
+        var nd = parseDims(sizes[0]) || dims;
+        var w = nd ? Number(nd.split('x')[0]) : 0, h = nd ? Number(nd.split('x')[1]) : 0;
+        return [id.indexOf('unsized ') === 0 ? 1 : 0, mt === 'Video' ? 0 : (fam === 'html5' ? 1 : 2), -w, -h, secs];
+      })()
     };
   }
 
