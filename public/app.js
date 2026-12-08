@@ -407,8 +407,8 @@
 
   function variantSelect(v, attr) {
     v = String(v || '');
-    const opts = [['', 'Shared build'], ['2', 'Separate build 2'], ['3', 'Separate build 3'], ['4', 'Separate build 4'], ['delete', 'Delete']];
-    return `<select ${attr}>${opts.map(o => `<option value="${o[0]}" ${o[0] === v ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>`;
+    const opts = [['', 'Shared build'], ['2', 'Separate build 2'], ['3', 'Separate build 3'], ['4', 'Separate build 4']];
+    return `<select ${attr}>${opts.map(o => `<option value="${o[0]}" ${o[0] === v ? 'selected' : ''}>${o[1]}</option>`).join('')}<option disabled>──────────</option><option value="delete">Remove this placement</option></select>`;
   }
 
   /* ---------------- full plan + documents ---------------- */
@@ -1168,7 +1168,8 @@
     const u = S.review.units.find(x => x.id === t.dataset.ru);
     if (!u) return;
     if (t.dataset.rf === 'variant' && t.value === 'delete') {
-      const ok = await ask({ title: 'Remove this placement?', text: `${u.publisher} · ${u.placement}`, ok: 'Remove' });
+      const which = [u.publisher, u.placement, HWH.parseDims(u.dimensions) || u.ad_unit_size, u.length, u.max_weight].filter(x => String(x || '').trim()).join(' · ');
+      const ok = await ask({ title: 'Remove this placement?', text: which + '\n\nIt won\'t be saved to the tracker. Nothing is saved until you click Save.', ok: 'Remove' });
       if (ok) S.review.units = S.review.units.filter(x => x.id !== u.id);
       else { t.value = u.variant || ''; return; }
     } else {
