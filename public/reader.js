@@ -12,6 +12,40 @@ var Reader = (function () {
   var FIELDS = ['publisher', 'placement', 'ad_unit_size', 'media_type', 'length', 'platform', 'dimensions', 'ratio',
     'max_weight', 'file_format', 'build_type', 'creative_guidelines', 'cta', 'other_info', 'source_files', 'note', 'conflict_group', 'needs_confirmation'];
 
+  /**
+   * The plan says "Animated & Static" (or "Static & Animated", "Animated / Static"):
+   * both versions get built. If Claude returned only one for a size, add the other.
+   * Animated is built as HTML (HTML5); static as an image.
+   */
+  var BOTH = /animated\s*(?:&|and|\/|\+)\s*static|static\s*(?:&|and|\/|\+)\s*animated/i;
+  function addAnimatedStaticPairs(units) {
+    var key = function (u, type) {
+      return [u.publisher, u.placement, (u.dimensions || u.ad_unit_size || '').replace(/\s+/g, '').toLowerCase(), type].join('|').toLowerCase();
+    };
+    var have = {};
+    units.forEach(function (u) { have[key(u, u.media_type)] = true; });
+    var extra = [];
+    units.forEach(function (u) {
+      if (!BOTH.test(u.placement + ' ' + u.note) || (u.media_type !== 'HTML' && u.media_type !== 'Static')) return;
+      var other = u.media_type === 'HTML' ? 'Static' : 'HTML';
+      if (have[key(u, other)]) return;
+      have[key(u, other)] = true;
+      var c = {};
+      Object.keys(u).forEach(function (k) { c[k] = u[k]; });
+      c.media_type = other;
+      if (other === 'HTML') { c.build_type = 'html5'; c.file_format = 'HTML5'; }
+      else {
+        c.build_type = 'image';
+        var imgs = String(u.file_format || '').split(/[^A-Za-z0-9]+/).filter(function (f) { return /^(jpe?g|png|gif|webp)$/i.test(f); });
+        c.file_format = imgs.length ? imgs.map(function (f) { return f.toUpperCase(); }).join(', ') : 'JPG, PNG';
+      }
+      c.conflict_group = '';
+      c.note = 'Added: the plan lists this size as Animated & Static, so both versions are built.';
+      extra.push(c);
+    });
+    return units.concat(extra);
+  }
+
   function clean(u) {
     var out = {};
     FIELDS.forEach(function (f) { out[f] = u && u[f] != null ? String(u[f]) : ''; });
@@ -83,8 +117,8 @@ var Reader = (function () {
     if (!data || !Array.isArray(data.units)) throw new Error('The reader sent back something unexpected. Try again.');
     const issues = Array.isArray(data.issues) ? data.issues.map(x => String(x || '').trim()).filter(Boolean) : [];
     var linkReport = Array.isArray(data.links) ? data.links : [];
-    return { units: data.units.map(clean), notes: String(data.notes || ''), issues: issues, links: linkReport, warnings: warnings };
+    return { units: addAnimatedStaticPairs(data.units.map(clean)), notes: String(data.notes || ''), issues: issues, links: linkReport, warnings: warnings };
   }
 
-  return { read: read, FIELDS: FIELDS };
+  return { read: read, FIELDS: FIELDS, addAnimatedStaticPairs: addAnimatedStaticPairs };
 })();

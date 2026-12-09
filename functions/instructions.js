@@ -15,6 +15,7 @@ module.exports = [
 '- Rows for the same publisher, ad unit size and media type whose specs differ also count as conflicting versions, even when their placement names differ: for example a 728x90 listed once at 728x90 and once at 2x (1456x180). Return both with the same conflict_group.',
   '- If spec sheets describe placements that are not on the plan, leave them out. If no media plan was provided, return every unit the spec sheets describe.',
   '- Do not merge different placements that share a size. The app does its own merging.',
+'- When the plan joins creative types for a placement, for example "Standard Banners (Animated & Static)" or "Static & Animated", build every one of them: return one unit per size for each type. Animated means HTML (media_type "HTML", build_type "html5", file_format "HTML5"); static means media_type "Static" with build_type "image".',
 '- If a placement on the plan has no usable size (for example the dimension says TBD) but the plan gives other instructions for it, still return it: leave ad_unit_size and dimensions empty, put creative rules in creative_guidelines and everything else (files or assets to supply, fonts, logos, copy, timing) in other_info, one item per line, set needs_confirmation to "Yes", and say why in note (e.g. "Dimensions are TBD on the plan.").',
   '',
   'Field rules:',
