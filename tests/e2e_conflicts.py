@@ -64,6 +64,8 @@ with sync_playwright() as p:
     pg.click(f'[data-drop="{yt500}"]'); pg.click(f'[data-keep="{yt500}"]'); pg.click(f'[data-keep="{yt300}"]'); pg.click(f'[data-drop="{yt300}"]'); pg.wait_for_timeout(150)
     print('changed my mind (keep 500MB instead):', card_states(pg)[0])
     pg.click('#rvSave'); pg.wait_for_selector('#reviewScrim.open', state='detached', timeout=20000); pg.wait_for_timeout(500)
+    print('grouped tracker:', pg.eval_on_selector_all('main tbody > tr.pubgroup, main tbody > tr.row', 'rs => rs.map(r => r.classList.contains("pubgroup") ? "## " + r.textContent : "   " + r.querySelector(".u-size").textContent + " " + r.children[1].textContent)'))
+    pg.screenshot(path=os.path.join(C.HERE, 'out-grouped.png'), full_page=True)
     print('tracker after re-save:', pg.eval_on_selector_all('tr.row', 'rows => rows.map(r => r.querySelector(".u-size").textContent + " " + r.children[5].textContent.trim() + " [" + r.querySelector(".u-sub").textContent + "]")'))
     saved = pg.evaluate("Object.entries(Object.fromEntries([...window.__db])).filter(([k]) => k.includes('/plan/')).flatMap(([k, v]) => v.units.filter(u => ['YouTube', 'Trade Desk'].includes(u.publisher)).map(u => u.publisher + ' ' + u.max_weight))")
     print('saved YouTube/Trade Desk versions:', saved)

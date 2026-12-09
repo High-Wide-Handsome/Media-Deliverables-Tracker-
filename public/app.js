@@ -198,8 +198,12 @@
     };
     const secs = (b) => HWH.parseSeconds(b.length);
     return list.slice().sort((a, b) =>
+      pubKey(a).localeCompare(pubKey(b)) ||
       rank(a) - rank(b) || wh(b)[0] - wh(a)[0] || wh(b)[1] - wh(a)[1] || secs(a) - secs(b) || String(a.build_id).localeCompare(String(b.build_id)));
   }
+  /** The publisher group a build is listed under: its publisher, or all of them for a shared build. */
+  function pubLabel(b) { return String(b.publishers || '').split(/\s+·\s+|\s*,\s*(?![^()]*\))/).map(x => x.trim()).filter(Boolean).join(' · ') || 'No publisher'; }
+  function pubKey(b) { return pubLabel(b).toLowerCase(); }
 
   function isLive(b) { return b.status !== 'Excluded' && b.status !== 'Not on plan'; }
   function editedSet(b) { return new Set(String(b.edited_fields || '').split(',').map(x => x.trim()).filter(Boolean)); }
@@ -330,7 +334,14 @@
     let h = `<div class="tablewrap"><table><thead><tr>
       <th>Ad unit size</th><th>Media type</th><th>Length</th><th>Ratio</th><th>Dimensions</th><th>Max weight</th><th>Deliver as</th><th>Creative guidelines</th><th class="c">CTA</th>
       ${TRACK.map(t => `<th class="c">${t[1].replace(' ', '<br>')}</th>`).join('')}<th></th></tr></thead><tbody>`;
-    list.forEach(b => {
+    const counts = {};
+    list.forEach(b => { counts[pubKey(b)] = (counts[pubKey(b)] || 0) + 1; });
+    let lastPub = null;
+    list.slice().sort((a, b) => pubKey(a).localeCompare(pubKey(b))).forEach(b => {
+      if (pubKey(b) !== lastPub) {
+        lastPub = pubKey(b);
+        h += `<tr class="pubgroup"><td colspan="14">${esc(pubLabel(b))}<span class="n">${counts[lastPub]} build${counts[lastPub] === 1 ? '' : 's'}</span></td></tr>`;
+      }
       const ed = editedSet(b);
       const dash = '<span class="muted">—</span>';
       const cell = (k, cls, text) => {

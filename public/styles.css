@@ -323,3 +323,8 @@
   .cstate.skip { background: #ececec; color: var(--muted); }
 
   .pubcell .pubin { max-width: 380px; }
+
+  /* Tracker: publisher group header rows */
+  tr.pubgroup td { background: var(--panel-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 9px 12px; font-weight: 700; font-size: 13.5px; }
+  tr.pubgroup:first-child td { border-top: 0; }
+  tr.pubgroup .n { color: var(--muted); font-weight: 500; font-size: 12px; margin-left: 6px; }
