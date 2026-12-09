@@ -177,7 +177,7 @@
         if (f === 'publisher') {
           // A merged build's publisher line ("ESPN, NYT") maps back name by name when the counts match.
           const orig = [...new Set(units.filter(x => x.build_id === u.build_id).map(x => String(x.publisher || '').trim()).filter(Boolean))];
-          const next = val.split(/\s*[,·]\s*/).filter(Boolean);
+          const next = (/\s·\s/.test(val) ? val.split(/\s+·\s+/) : val.split(/\s*,\s*/)).map(x => x.trim()).filter(Boolean);
           if (orig.length > 1 && next.length === orig.length) val = next[orig.indexOf(String(u.publisher || '').trim())] || val;
         }
         if (val !== String(v[f] || '')) { v[f] = val; v._edited.push(f); }
@@ -339,7 +339,7 @@
           : `<span class="editable ${ed.has(k) ? 'edited' : ''} ${cls || ''}" data-edit="${k}" data-id="${esc(b.key)}" title="Click to edit">${inner}</span>`;
       };
       const isOpen = S.open.has(b.key);
-      const pubs = String(b.publishers || '').split(',').map(x => x.trim()).filter(Boolean);
+      const pubs = String(b.publishers || '').split(/\s+·\s+/).map(x => x.trim()).filter(Boolean);
       const pubLine = pubs.length > 3 ? pubs.slice(0, 3).join(' · ') + ` +${pubs.length - 3}` : pubs.join(' · ');
       h += `<tr class="row ${b.delivered ? 'done' : ''}">
         <td><div style="display:flex;gap:4px"><button class="exp" data-open="${esc(b.key)}" aria-label="Show details" title="Show details">${isOpen ? '▾' : '▸'}</button><div>
@@ -1041,6 +1041,7 @@
         PLAN_FIELDS.forEach(f => { o[f] = u[f] == null ? '' : String(u[f]); });
         o.source = u.source_files || '';
         o.conflict_group = u.conflict_group || '';
+        o.needs_confirmation = u.needs_confirmation || '';
         o.id = newId() + Math.random().toString(36).slice(2, 5);
         o.variant = '';
         return o;
@@ -1077,6 +1078,7 @@
       const units = d.units.map(u => { const o = {}; PLAN_FIELDS.forEach(f => { o[f] = u[f] == null ? '' : String(u[f]); }); return o; });
       // Versions kept together on purpose last time shouldn't reopen as conflicts.
       conflictGroups(units).forEach(c => c.units.forEach(u => { u.decision = 'keep'; }));
+      units.forEach(u => { if (HWH.mergeKey(u).indexOf('unsized ') === 0) u.include = 'add'; });
       review = { units: units, notes: '', issues: [], warnings: [], docNames: d.sources.filter(s => s.status === 'Active').map(s => s.name),
         removeIds: [], fresh: [], refreshed: [] };
     }
@@ -1119,16 +1121,19 @@
       ['Deliver as', reviewDeliver, u => HWH.deliverFormat(u)],
       ['Build type', u => rvSel(u, 'build_type', ['image', 'html5', 'video', 'other']), u => u.build_type],
       ['CTA', u => esc(u.cta) || '—', u => u.cta],
-      opts.conflict
+      opts.confirm ? ['Instructions', u => `<div class="instr">${esc([u.creative_guidelines, u.other_info].filter(x => String(x || '').trim()).join('\n')) || '<span class="muted">None given</span>'}</div>`, null] : null,
+      opts.confirm
+        ? ['Decision', u => `<div class="decide-btns"><button class="btn sm choice ${u.include === 'add' ? 'add-on' : ''}" data-add="${esc(u.id)}" aria-pressed="${u.include === 'add'}">${u.include === 'add' ? '✓ Adding to tracker' : 'Add to tracker'}</button><button class="btn sm choice ${u.include === 'skip' ? 'rm-on' : ''}" data-skip="${esc(u.id)}" aria-pressed="${u.include === 'skip'}">${u.include === 'skip' ? 'Leaving out · undo' : 'Leave out'}</button></div>`, null, 'decide']
+        : opts.conflict
         ? ['Decision', u => `<div class="decide-btns"><button class="btn sm choice ${u.decision === 'keep' ? 'keep-on' : ''}" data-keep="${esc(u.id)}" aria-pressed="${u.decision === 'keep'}">${u.decision === 'keep' ? '✓ Keeping' : 'Keep'}</button><button class="btn sm choice ${u.decision === 'remove' ? 'rm-on' : ''}" data-drop="${esc(u.id)}" aria-pressed="${u.decision === 'remove'}">${u.decision === 'remove' ? 'Removed · undo' : 'Remove'}</button></div>`, null, 'decide']
         : ['Build', u => variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`), u => u.variant],
       ['Parser note', u => `<div class="note-cell">${esc(u.note) || '—'}</div>`, null],
-      opts.conflict ? null : ['Reviewed', rvCheck, null]
+      opts.conflict || opts.confirm ? null : ['Reviewed', rvCheck, null]
     ];
     return `<table class="cmp"><tbody>${rows.filter(Boolean).map((r, i) => {
       const diff = r[2] && !same(us.map(r[2]));
       return `<tr class="${diff ? 'diff' : ''} ${r[3] || ''}"><th scope="row">${r[0]}</th>${us.map(u =>
-        `<td class="${u.reviewed ? 'rvcol' + (i === 0 ? ' first' : '') : ''}${u.decision === 'remove' ? ' rmcol' : ''}">${r[1](u)}</td>`).join('')}</tr>`;
+        `<td class="${u.reviewed ? 'rvcol' + (i === 0 ? ' first' : '') : ''}${u.decision === 'remove' || u.include === 'skip' ? ' rmcol' : ''}">${r[1](u)}</td>`).join('')}</tr>`;
     }).join('')}</tbody></table>`;
   }
 
@@ -1191,27 +1196,40 @@
     return out.map(c => Object.assign(c, { resolved: c.units.every(u => u.decision) && c.units.some(u => u.decision === 'keep') }));
   }
 
+  /**
+   * Units the uploader should confirm: Claude marked them (no usable size, but instructions
+   * on the plan), or they arrived with no size or ratio at all. Conflict versions are handled there.
+   */
+  function confirmUnits(units, inConflict) {
+    return units.filter(u => !inConflict.has(u.id) && u.decision !== 'remove' &&
+      (String(u.needs_confirmation || '').toLowerCase() === 'yes' || HWH.mergeKey(u).indexOf('unsized ') === 0));
+  }
+
   function renderReview() {
     const r = S.review;
     const conflicts = conflictGroups(r.units);
     const inConflict = new Set(conflicts.flatMap(c => c.units.map(u => u.id)));
-    const live = r.units.filter(u => u.decision !== 'remove');
+    const toConfirm = confirmUnits(r.units, inConflict);
+    const inConfirm = new Set(toConfirm.map(u => u.id));
+    const live = r.units.filter(u => u.decision !== 'remove' && u.include !== 'skip');
     const groups = HWH.groupUnits(live);
     const current = S.data.builds.map(b => Object.assign({}, b));
     const diff = HWH.diffBuilds(current, groups);
     const byId = Object.fromEntries(r.units.map(u => [u.id, u]));
-    const listGroups = HWH.groupUnits(live.filter(u => !inConflict.has(u.id)));
+    const listGroups = HWH.groupUnits(live.filter(u => !inConflict.has(u.id) && !inConfirm.has(u.id)));
     const merged = listGroups.filter(g => g.unit_count > 1);
     const single = listGroups.filter(g => g.unit_count === 1);
     const openConflicts = conflicts.filter(c => !c.resolved).length;
     const attention = single.filter(g => g.flags || g.parser_notes);
     const plain = single.filter(g => !(g.flags || g.parser_notes));
 
-    const reviewable = live.filter(u => !inConflict.has(u.id));   // conflict versions are decided, not ticked
+    const reviewable = live.filter(u => !inConflict.has(u.id) && !inConfirm.has(u.id));   // decided, not ticked
+    const openConfirm = toConfirm.filter(u => !u.include).length;
     const done = reviewable.filter(u => u.reviewed).length;
     $('#reviewLede').innerHTML = esc(`Read ${r.docNames.length} document${r.docNames.length === 1 ? '' : 's'}: found ${live.length} placements, which come to ${groups.length} builds. Nothing is saved until you click Save.`) +
       ` <span class="rv-count">${done} of ${reviewable.length} reviewed.</span>` +
-      (openConflicts ? ` <span class="rv-conflicts">${openConflicts} conflict${openConflicts === 1 ? '' : 's'} to resolve.</span>` : '');
+      (openConflicts ? ` <span class="rv-conflicts">${openConflicts} conflict${openConflicts === 1 ? '' : 's'} to resolve.</span>` : '') +
+      (openConfirm ? ` <span class="rv-conflicts" style="color:var(--pink)">${openConfirm} unit${openConfirm === 1 ? '' : 's'} to confirm.</span>` : '');
 
     let h = '';
     const issues = r.issues || [];
@@ -1257,6 +1275,18 @@
         return `<div class="group conflict ${c.resolved ? 'resolved' : ''}"><div class="group-h"><span class="t">${esc(title)}</span>
           <span class="d">${state}Listed ${c.units.length} times <button class="btn sm" data-keepall="${esc(c.units.map(u => u.id).join(','))}" style="margin-left:8px">Keep ${c.units.length === 2 ? 'both' : 'all'}</button></span></div>
           <div style="overflow-x:auto">${compareTable(c.units, { conflict: true })}</div></div>`;
+      }).join('');
+    }
+    if (toConfirm.length) {
+      h += `<div class="section-h" style="color:var(--pink)">Units to confirm · ${openConfirm} of ${toConfirm.length} open</div>
+        <p class="muted" style="font-size:13px;margin:-4px 0 10px">These are on the plan without a usable size (for example “TBD”), but the plan gives instructions for them. Add a unit to put it on the tracker with its size left blank and the instructions kept; fill in the size here or later on the Tracker.</p>`;
+      h += toConfirm.map(u => {
+        const sp = shortPlacement(u);
+        const state = u.include === 'add' ? '<span class="cstate done">Adding to tracker</span>'
+          : u.include === 'skip' ? '<span class="cstate skip">Leaving out</span>' : '<span class="cstate open">Add to tracker?</span>';
+        return `<div class="group confirm ${u.include ? 'resolved' : ''}"><div class="group-h"><span class="t">${esc(u.publisher + (sp ? ' / ' + sp : ''))}</span>
+          <span class="d">${state}</span></div>
+          <div style="overflow-x:auto">${compareTable([u], { confirm: true })}</div></div>`;
       }).join('');
     }
     if (merged.length) {
@@ -1309,6 +1339,15 @@
     const keep = e.target.closest('[data-keep]');
     const drop = e.target.closest('[data-drop]');
     const all = e.target.closest('[data-keepall]');
+    const add = e.target.closest('[data-add]');
+    const skip = e.target.closest('[data-skip]');
+    if (add || skip) {
+      const u = r.units.find(x => x.id === (add ? add.dataset.add : skip.dataset.skip));
+      const want = add ? 'add' : 'skip';
+      if (u) u.include = u.include === want ? '' : want;
+      renderReview();
+      return;
+    }
     if (!keep && !drop && !all) return;
     // Choices are only marked here; versions marked Remove are dropped on Save. The card stays put.
     if (keep) {
@@ -1338,6 +1377,15 @@
   $('#rvSave').addEventListener('click', async () => {
     const r = S.review;
     const openConflicts = conflictGroups(r.units).filter(c => !c.resolved).length;
+    const conflictIds = new Set(conflictGroups(r.units).flatMap(c => c.units.map(u => u.id)));
+    const undecided = confirmUnits(r.units, conflictIds).filter(u => !u.include);
+    if (undecided.length) {
+      const go = await ask({ title: undecided.length + ' unit' + (undecided.length === 1 ? '' : 's') + ' not confirmed',
+        text: undecided.map(u => '• ' + u.publisher + ' / ' + (shortPlacement(u) || u.placement)).join('\n') + '\n\nAdd them to the tracker with the size left blank?',
+        ok: 'Add them', cancel: 'Go back' });
+      if (!go) return;
+      undecided.forEach(u => { u.include = 'add'; });
+    }
     if (openConflicts) {
       const go = await ask({ title: openConflicts + ' conflict' + (openConflicts === 1 ? '' : 's') + ' not resolved', text: 'Versions you haven\'t marked will all be saved to the tracker. You can still remove extras there later.', ok: 'Save anyway', cancel: 'Go back' });
       if (!go) return;
@@ -1352,7 +1400,7 @@
       for (const g of (r.refreshed || [])) await Store.setSourceText(S.cid, g.id, g);
       for (const id of r.removeIds) await Store.setSourceStatus(S.cid, id, 'Removed');
       busy(true, 'Saving the plan…');
-      const saved = await savePlanUnits(r.units.filter(u => u.decision !== 'remove'), true);
+      const saved = await savePlanUnits(r.units.filter(u => u.decision !== 'remove' && u.include !== 'skip'), true);
 
       // Tidy: progress records for builds that left the plan and that nobody touched.
       const keys = new Set(HWH.groupUnits(saved).map(g => Store.keyFor(g.build_id)));

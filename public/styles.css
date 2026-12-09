@@ -311,3 +311,15 @@
   .note.linked li.ok { color: var(--text); }
   .note.linked li.ok::first-letter { color: var(--green); }
   .note.linked li.no::first-letter { color: var(--red); }
+
+  /* Review screen: units to confirm (no usable size, but the plan gives instructions) */
+  .group.confirm { border-color: var(--pink); background: var(--pink-wash); }
+  .group.confirm.resolved { border-color: var(--line); background: var(--panel-2); }
+  .group.confirm .group-h { border-bottom-color: rgba(227, 53, 199, 0.2); }
+  .group.confirm .group-h .t::before { content: 'Confirm · '; color: var(--pink); }
+  .group.confirm.resolved .group-h .t::before { color: var(--muted); }
+  .cmp .instr { white-space: pre-line; font-size: 12.5px; line-height: 1.4; max-width: 520px; }
+  .btn.choice.add-on { background: var(--pink); color: var(--pink-ink); border-color: var(--pink); font-weight: 600; }
+  .cstate.skip { background: #ececec; color: var(--muted); }
+
+  .pubcell .pubin { max-width: 380px; }

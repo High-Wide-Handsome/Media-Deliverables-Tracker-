@@ -45,6 +45,9 @@
     units.push(u({ publisher: 'Pinterest', placement: 'Rich pin', ad_unit_size: '300x600', dimensions: '300x600', media_type: 'HTML', file_format: 'HTML5', build_type: 'html5', max_weight: '200KB' }));
     units.push(u({ publisher: 'NYT', placement: 'Leaderboard', ad_unit_size: '728x90', dimensions: '728x90', file_format: 'JPG', max_weight: '150KB' }));
     if (window.__CONFLICTS) {
+      units.push(u({ publisher: 'Display / Programmatic (DV360, MIQ, YouTube)', placement: 'Interscrollers', ad_unit_size: '', dimensions: '', media_type: 'HTML', build_type: 'html5', needs_confirmation: 'Yes', note: 'Dimensions are TBD on the plan.',
+        other_info: 'Existing media files: .psd or .ai\nFonts: .otf or .ttf\nLogos: .png, .jpg, .psd or .ai\nImages + background treatments: .png, .jpg, .psd or .tiff\nAnimation (optional): storyboard or written concept\nKey copy: approved copy only' }));
+      units.push(u({ publisher: 'Spotify', placement: 'Companion banner', ad_unit_size: 'TBD', dimensions: '', media_type: 'Static', file_format: 'JPG' }));
       units.push(u({ publisher: 'Trade Desk', placement: 'HTML 728x90 (2x)', ad_unit_size: '728x90', dimensions: '1456x180', media_type: 'HTML', file_format: 'HTML5', build_type: 'html5', max_weight: '200MB', cta: 'Yes', note: 'Separate plan row for 728x90 with a 1456x180 creative dimension.' }));
       units.push(u({ publisher: 'Trade Desk', placement: 'HTML 728x90', ad_unit_size: '728x90', dimensions: '728x90', media_type: 'HTML', file_format: 'HTML5', build_type: 'html5', max_weight: '200MB', cta: 'Yes' }));
       units.push(u({ publisher: 'Meta', placement: 'Meta Video', ad_unit_size: '1080x1080', dimensions: '', ratio: '1:1', media_type: 'Video', length: ':15', max_weight: '4GB', file_format: 'MP4, MOV', build_type: 'video', note: 'Plan says :15 max.' }));

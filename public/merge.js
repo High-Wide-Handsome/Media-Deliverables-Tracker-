@@ -242,7 +242,7 @@ function hwhShared_() {
       not_mp4: fam === 'video' && chosen.some(function (f) { return f !== 'mp4'; }),
       creative_guidelines: guidelines.join('\n'),
       cta: cta,
-      publishers: uniq(us.map(function (u) { return u.publisher; })).join(', '),
+      publishers: uniq(us.map(function (u) { return u.publisher; })).join(' · '),
       platforms: uniq([].concat.apply([], us.map(function (u) { return s(u.platform).split(/\s*[,/]\s*/); }))).join(', '),
       other_info: uniq([].concat.apply([], us.map(function (u) { return lines(u.other_info); }))).join('\n'),
       unit_count: us.length,

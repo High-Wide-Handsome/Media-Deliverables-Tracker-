@@ -29,7 +29,7 @@ const MAX_IMAGE_B64 = 400000;     // per image, base64 characters
 const MAX_OUTPUT_TOKENS = 32000;
 
 const FIELDS = ['publisher', 'placement', 'ad_unit_size', 'media_type', 'length', 'platform', 'dimensions', 'ratio',
-  'max_weight', 'file_format', 'build_type', 'creative_guidelines', 'cta', 'other_info', 'source_files', 'note', 'conflict_group'];
+  'max_weight', 'file_format', 'build_type', 'creative_guidelines', 'cta', 'other_info', 'source_files', 'note', 'conflict_group', 'needs_confirmation'];
 
 /** Only verified HWH Google accounts may spend the API key. */
 function checkAccess(auth, domain) {
