@@ -43,6 +43,45 @@ const docs = [{ name: 'Plan.xlsx', text: '--- Tab: Plan ---\nESPN\tMREC\t300x250
   await assert.rejects(readDocumentsImpl({ docs }, hwh, deps(fake('no json here'))), /couldn't be read/);
   const failing = { messages: { stream() { return { finalMessage: async () => { throw Object.assign(new Error('bad key'), { status: 401 }); } }; } } };
   await assert.rejects(readDocumentsImpl({ docs }, hwh, deps(failing)), /API key was rejected/);
+  // Linked spec pages.
+  const fs = require('fs');
+  const { fetchLinks, isPrivateIp } = require('./links');
+  const pdfBytes = fs.readFileSync(__dirname + '/../tests/docs/ESPN Specs.pdf');
+  const pages = {
+    'https://specs.example.com/mrec': () => new Response('<html><head><title>MREC specs</title></head><body><h1>MREC</h1><table><tr><th>Size</th><th>Weight</th></tr><tr><td>300x250</td><td>150KB</td></tr></table><p>Formats: JPG, PNG, GIF. Headline 40 characters max.</p></body></html>', { headers: { 'content-type': 'text/html' } }),
+    'https://specs.example.com/espn.pdf': () => new Response(pdfBytes, { headers: { 'content-type': 'application/pdf' } }),
+    'https://specs.example.com/old': () => new Response('', { status: 301, headers: { location: 'https://specs.example.com/mrec' } }),
+    'https://specs.example.com/sneaky': () => new Response('', { status: 302, headers: { location: 'http://internal.example.com/' } }),
+    'https://portal.example.com/specs': () => new Response('login', { status: 403 })
+  };
+  const linkDeps = {
+    lookup: async (host) => [{ address: host === 'internal.example.com' ? '10.0.0.5' : '93.184.216.34' }],
+    fetch: async (url) => { if (!pages[url]) throw new Error('no route ' + url); return pages[url](); }
+  };
+  assert.ok(isPrivateIp('169.254.169.254') && isPrivateIp('10.1.2.3') && isPrivateIp('::1') && !isPrivateIp('93.184.216.34'));
+  const lr = await fetchLinks([
+    { url: 'https://specs.example.com/mrec', from: 'Plan.xlsx' }, { url: 'https://specs.example.com/espn.pdf' },
+    { url: 'https://specs.example.com/old' }, { url: 'https://specs.example.com/sneaky' }, { url: 'https://portal.example.com/specs' },
+    { url: 'http://169.254.169.254/computeMetadata' }, { url: 'ftp://x.example.com/a' }, { url: 'https://specs.example.com/mrec' }
+  ], linkDeps);
+  const byUrl = Object.fromEntries(lr.map(r => [r.url, r]));
+  assert.strictEqual(lr.length, 7, 'duplicates are opened once');
+  assert.ok(byUrl['https://specs.example.com/mrec'].ok && /300x250\s+150KB/.test(byUrl['https://specs.example.com/mrec'].text) && byUrl['https://specs.example.com/mrec'].title === 'MREC specs');
+  assert.ok(byUrl['https://specs.example.com/espn.pdf'].ok && /Headline: 40 characters max/.test(byUrl['https://specs.example.com/espn.pdf'].text), 'PDF text read');
+  assert.ok(byUrl['https://specs.example.com/old'].ok, 'redirect followed');
+  assert.strictEqual(byUrl['https://specs.example.com/sneaky'].reason, 'private address');
+  assert.match(byUrl['https://portal.example.com/specs'].reason, /login/);
+  assert.strictEqual(byUrl['http://169.254.169.254/computeMetadata'].reason, 'private address');
+  assert.strictEqual(byUrl['ftp://x.example.com/a'].reason, 'not a web address');
+  // Wired into a read: pages go to Claude, a report comes back without page text.
+  const r2 = await readDocumentsImpl({ docs, links: [{ url: 'https://specs.example.com/mrec', from: 'Plan.xlsx' }, { url: 'https://portal.example.com/specs', from: 'Plan.xlsx' }] }, hwh,
+    Object.assign(deps(fake('{"notes":"","units":[]}')), { linkDeps }));
+  const sent = fake.last.messages[0].content.map(b => b.text || '').join('\n');
+  assert.ok(sent.includes('=== Linked page: MREC specs (https://specs.example.com/mrec), linked from Plan.xlsx ==='));
+  assert.ok(sent.indexOf('Linked page') < sent.indexOf('Documents provided'));
+  assert.deepStrictEqual(r2.links.map(l => [l.ok, l.reason]), [[true, ''], [false, 'needs a login or blocks automated visits']]);
+  assert.ok(!('text' in r2.links[0]));
+
   // Parser edge: one sentence around the JSON.
   assert.deepStrictEqual(parseReply('Sure. {"units":[]} Done.'), { units: [] });
   console.log('All server tests passed.');

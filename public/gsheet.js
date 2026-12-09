@@ -61,6 +61,18 @@ var GSheet = (function () {
       }).filter(function (l) { return l.replace(/\t/g, '').trim(); });
       return '--- Tab: ' + title + ' ---\n' + rows.join('\n');
     }).join('\n\n');
+    // Links hidden behind cell text, listed per tab (best effort: skipped if Google refuses).
+    try {
+      var hl = await api(token, 'GET', API + '/' + encodeURIComponent(id) + '?fields=sheets(properties(title,hidden),data(rowData(values(hyperlink,formattedValue))))');
+      var extra = (hl.sheets || []).filter(function (sh) { return !sh.properties.hidden; }).map(function (sh) {
+        var found = [];
+        (sh.data || []).forEach(function (d) { (d.rowData || []).forEach(function (row) { (row.values || []).forEach(function (v) {
+          if (v && /^https?:\/\//i.test(v.hyperlink || '')) found.push(String(v.formattedValue || '').trim() + ' → ' + v.hyperlink);
+        }); }); });
+        return found.length ? '--- Links in tab ' + sh.properties.title + ' ---\n' + found.join('\n') : '';
+      }).filter(Boolean).join('\n\n');
+      if (extra) text += '\n\n' + extra;
+    } catch (e) { /* links are a bonus */ }
     var note = '';
     if (text.length > MAX_TEXT) { text = text.slice(0, MAX_TEXT); note = 'Only the first ' + MAX_TEXT.toLocaleString() + ' characters were read.'; }
     if (!text.replace(/--- Tab: .* ---/g, '').trim()) throw new Error('That Google Sheet looks empty.');

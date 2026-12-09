@@ -53,6 +53,16 @@ var Reader = (function () {
         Math.round(MAX_TEXT / 1000) + 'k characters at a time. Remove a document or split a long spec PDF.');
     }
 
+    // Spec pages linked from the documents: the server opens them and reads them too.
+    var links = [], seenLinks = {};
+    payload.forEach(function (d) {
+      (d.text.match(/https?:\/\/[^\s<>"'`)\]]+/g) || []).forEach(function (u) {
+        u = u.replace(/[.,;:!?]+$/, '');
+        if (!seenLinks[u]) { seenLinks[u] = 1; links.push({ url: u, from: d.name }); }
+      });
+    });
+    links = links.slice(0, 40);
+
     var call = firebase.app().functions(Store.region()).httpsCallable('readDocuments', { timeout: 540000 });
     var stopped = new Promise(function (_, reject) {
       if (opts.signal) opts.signal.addEventListener('abort', function () {
@@ -61,7 +71,7 @@ var Reader = (function () {
     });
     var res;
     try {
-      res = await Promise.race([call({ docs: payload }), stopped]);
+      res = await Promise.race([call({ docs: payload, links: links }), stopped]);
     } catch (e) {
       if (e && e.cancelled) throw e;
       var code = String((e && e.code) || '').replace('functions/', '');
@@ -72,7 +82,8 @@ var Reader = (function () {
     var data = res && res.data;
     if (!data || !Array.isArray(data.units)) throw new Error('The reader sent back something unexpected. Try again.');
     const issues = Array.isArray(data.issues) ? data.issues.map(x => String(x || '').trim()).filter(Boolean) : [];
-    return { units: data.units.map(clean), notes: String(data.notes || ''), issues: issues, warnings: warnings };
+    var linkReport = Array.isArray(data.links) ? data.links : [];
+    return { units: data.units.map(clean), notes: String(data.notes || ''), issues: issues, links: linkReport, warnings: warnings };
   }
 
   return { read: read, FIELDS: FIELDS };

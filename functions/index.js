@@ -15,6 +15,7 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { defineSecret, defineString } = require('firebase-functions/params');
 const AnthropicModule = require('@anthropic-ai/sdk');
 const INSTRUCTIONS = require('./instructions');
+const { fetchLinks } = require('./links');
 
 const Anthropic = AnthropicModule.default || AnthropicModule;
 const ANTHROPIC_API_KEY = defineSecret('ANTHROPIC_API_KEY');
@@ -106,6 +107,15 @@ function apiError(e) {
 async function readDocumentsImpl(data, auth, deps) {
   checkAccess(auth, deps.domain);
   const content = buildContent(data && data.docs);
+
+  // Spec pages linked from the documents: open them and read them alongside.
+  const linkResults = data && Array.isArray(data.links) && data.links.length ? await fetchLinks(data.links, deps.linkDeps) : [];
+  const pages = linkResults.filter(l => l.ok).map(l => ({
+    type: 'text',
+    text: '=== Linked page: ' + (l.title ? l.title + ' (' + l.url + ')' : l.url) + (l.from ? ', linked from ' + l.from : '') + ' ===\n' + l.text
+  }));
+  if (pages.length) content.splice(content.length - 1, 0, ...pages);
+  const linkReport = linkResults.map(l => ({ url: l.url, from: l.from, ok: l.ok, title: l.title || '', reason: l.reason || '', cut: !!l.cut }));
   const client = deps.client || new Anthropic({ apiKey: deps.apiKey });
   let msg;
   try {
@@ -128,7 +138,7 @@ async function readDocumentsImpl(data, auth, deps) {
     throw new HttpsError('internal', 'Claude\'s answer couldn\'t be read. Try again.');
   }
   const issues = Array.isArray(parsed.issues) ? parsed.issues.map(x => String(x || '').trim()).filter(Boolean).slice(0, 100) : [];
-  return { notes: String(parsed.notes || ''), issues: issues, units: parsed.units.map(cleanUnit) };
+  return { notes: String(parsed.notes || ''), issues: issues, units: parsed.units.map(cleanUnit), links: linkReport };
 }
 
 exports.readDocuments = onCall({

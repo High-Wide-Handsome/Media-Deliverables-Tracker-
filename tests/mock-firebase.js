@@ -54,7 +54,8 @@
       units.push(u({ publisher: 'Trade Desk', placement: 'Trade Desk HTML', ad_unit_size: '300x250', dimensions: '300x250', media_type: 'HTML', file_format: 'HTML5', build_type: 'html5', max_weight: '100MB', cta: 'Yes' }));
     }
     if (payload.docs.some(d => d.name.includes('Meta'))) units.push(u({ publisher: 'Meta', placement: 'Reels', ad_unit_size: '1080x1920', dimensions: '1080x1920', ratio: '9:16', media_type: 'Video', length: ':30', max_weight: '4GB', file_format: 'MOV', build_type: 'video', cta: 'Yes' }));
-    return { data: { notes: all.includes('Tab: Plan') ? 'Read the plan and 4 spec documents: 6 placements across 5 publishers.' : '', issues: ['NYT · Box: no NYT spec sheet; weight taken from the plan notes.', 'Meta · Reels: the specs only accept MOV.'], units } };
+    const linkReport = (payload.links || []).map(l => /portal/.test(l.url) ? { url: l.url, from: l.from, ok: false, reason: 'needs a login or blocks automated visits' } : { url: l.url, from: l.from, ok: true, title: 'Specs page', reason: '', cut: false });
+    return { data: { links: linkReport, notes: all.includes('Tab: Plan') ? 'Read the plan and 4 spec documents: 6 placements across 5 publishers.' : '', issues: ['NYT · Box: no NYT spec sheet; weight taken from the plan notes.', 'Meta · Reels: the specs only accept MOV.'], units } };
   };
   window.firebase = {
     initializeApp() {}, auth: Object.assign(() => authApi, { GoogleAuthProvider }), firestore: () => fs,

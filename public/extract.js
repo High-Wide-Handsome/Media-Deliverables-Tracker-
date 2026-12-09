@@ -111,6 +111,11 @@ var Extract = (function () {
       step('Reading page ' + p + ' of ' + pdf.numPages);
       var page = await pdf.getPage(p);
       var t = pageText(await page.getTextContent());
+      try {
+        var urls = (await page.getAnnotations()).filter(function (a) { return a.subtype === 'Link' && /^https?:\/\//i.test(a.url || ''); })
+          .map(function (a) { return a.url; }).filter(function (u, i, all) { return all.indexOf(u) === i; });
+        if (urls.length) t += '\nLinks on this page: ' + urls.join('  ');
+      } catch (e) { /* no annotations */ }
       if (t.replace(/\s/g, '').length >= 30) {
         parts.push('--- Page ' + p + ' ---\n' + t);
       } else if (images.length < MAX_SCAN_PAGES) {
@@ -146,6 +151,13 @@ var Extract = (function () {
     var tabs = wb.SheetNames.filter(function (n) { return !hidden[n]; }).map(function (n) {
       var tsv = XLSX.utils.sheet_to_csv(wb.Sheets[n], { FS: '\t', blankrows: false, strip: true });
       tsv = tsv.split('\n').filter(function (l) { return l.replace(/\t/g, '').trim(); }).join('\n');
+      // Links hidden behind cell text ("Specs here") are listed under the tab.
+      var ws = wb.Sheets[n], links = [];
+      Object.keys(ws).forEach(function (ref) {
+        var c = ws[ref];
+        if (ref.charAt(0) !== '!' && c && c.l && /^https?:\/\//i.test(c.l.Target || '')) links.push(String(c.w || c.v || '').trim() + ' → ' + c.l.Target);
+      });
+      if (links.length) tsv += '\n--- Links in this tab ---\n' + links.join('\n');
       return '--- Tab: ' + n + ' ---\n' + tsv;
     });
     var r = clip(tabs.join('\n\n'));
@@ -162,6 +174,11 @@ var Extract = (function () {
     var res = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
     var dom = new DOMParser().parseFromString(res.value, 'text/html');
     var lines = [];
+    // Word links keep their address: "Spec sheet (https://…)".
+    Array.prototype.forEach.call(dom.querySelectorAll('a[href]'), function (a) {
+      var href = a.getAttribute('href') || '', label = a.textContent.trim();
+      if (/^https?:\/\//i.test(href) && label !== href) a.textContent = label + ' (' + href + ')';
+    });
     function walk(node) {
       Array.prototype.forEach.call(node.children, function (el) {
         var tag = el.tagName.toLowerCase();

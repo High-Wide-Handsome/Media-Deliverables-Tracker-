@@ -18,7 +18,8 @@ It's a website anyone at HWH can use: they sign in with their HWH Google account
 
 ## How it works
 
-- **Reading.** The browser pulls the text out of each document: PDFs page by page, spreadsheets and linked Google Sheets tab by tab (hidden tabs are skipped) and Word files with their tables intact. Linked Google Sheets are fetched fresh on every read; if Google can't be reached, the last saved copy is used and the review screen says so. Scanned PDF pages and screenshots become images. A small server function then sends all of it to Claude with the instructions in `functions/instructions.js`. Every upload re-reads *all* the campaign's current documents together, which is how a spec PDF gets matched to the plan rows it describes. Remove an old document when a new one replaces it.
+- **Reading.** The browser pulls the text out of each document: PDFs page by page, spreadsheets and linked Google Sheets tab by tab (hidden tabs are skipped) and Word files with their tables intact. Linked Google Sheets are fetched fresh on every read; if Google can't be reached, the last saved copy is used and the review screen says so.
+- **Links to spec pages.** Links in the documents are followed too: addresses typed out in the text and links hidden behind text in Excel, Google Sheets, Word and PDFs. The server opens up to 15 public spec pages (web pages or PDFs) per read and Claude reads them as spec sheets. The review screen lists which pages were read and which couldn't be opened. Pages behind a login, or that block automated visits, can't be read: download those specs and upload them. Only public web addresses are opened; private or internal addresses are refused. Scanned PDF pages and screenshots become images. A small server function then sends all of it to Claude with the instructions in `functions/instructions.js`. Every upload re-reads *all* the campaign's current documents together, which is how a spec PDF gets matched to the plan rows it describes. Remove an old document when a new one replaces it.
 - **Merge rule.** Placements become one build when dimensions, media type, video length and file type (image / HTML5 / video) all match. The smallest weight limit wins, guidelines are combined, and CTA is Yes if any placement needs one. Copy limits never split a build. The rule lives in `public/merge.js`.
 - **Progress survives new plans.** A build is identified by its merge key, so re-uploading a revised plan keeps every checkbox, note and tracker edit for builds that still exist. Builds that drop off the plan stay under **No longer on the plan** if anyone ticked a box or wrote a note. Otherwise they're removed.
 - **Live for everyone.** Campaigns, checkboxes and notes are saved in Firebase. When one person ticks a box, everyone else sees it straight away.
@@ -77,6 +78,7 @@ After setup, every change merged into `main` deploys automatically. You can foll
 - **Scanned pages.** Up to 12 scanned pages per PDF are read as images.
 - **Very large plans.** A plan with several hundred placements may not fit in one answer. The app then asks you to read in smaller batches.
 - **Old formats.** Old Word `.doc` files can't be read. Save them as `.docx` or PDF.
+- **Linked pages.** Up to 15 per read, each read for up to 15 seconds and 60,000 characters. Sign-in pages and pages built in the browser may not be readable.
 - **Not yet run against live Firebase, Google or Claude.** The full flow was tested in a browser with stand-ins for Firebase, Google Sheets and Claude, and the server function was tested with a stand-in for Claude. The first real deploy and first real campaign may turn up a setting to adjust.
 
 ## The code
@@ -95,8 +97,9 @@ After setup, every change merged into `main` deploys automatically. You can foll
 | `public/lib/` | Bundled libraries: Firebase (Apache-2.0), pdf.js (Apache-2.0), SheetJS (Apache-2.0), mammoth (BSD-2-Clause) |
 | `functions/index.js` | Server function: checks the HWH sign-in, calls Claude with the API key |
 | `functions/instructions.js` | What Claude is told about reading plans and specs |
+| `functions/links.js` | Opens spec pages linked from the documents (public addresses only) |
 | `firestore.rules` | Who can read and write data: verified HWH accounts only |
 | `.github/workflows/deploy.yml` | Publishes to Firebase on every change to `main` |
-| `tests/` | Browser test with sample documents (`python3 tests/e2e.py`). Server tests: `cd functions && npm install && npm test` |
+| `tests/` | Browser tests with sample documents (`python3 tests/e2e.py`, `e2e_conflicts.py`, `e2e_links.py`). Server tests: `cd functions && npm install && npm test` |
 
 Earlier versions ran on Google Apps Script (commit `52ef054`) and as a page hosted on Claude (commit `d39740f`). Both are still in this repo's history.

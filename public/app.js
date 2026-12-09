@@ -1046,7 +1046,7 @@
         return o;
       }), S.data.units);
       busy(false);
-      S.review = { units: units, notes: r.notes, issues: r.issues || [], warnings: sheetWarnings.concat(r.warnings), docNames: docs.map(x => x.name), removeIds: [...S.removeIds], fresh: fresh, refreshed: refreshed };
+      S.review = { units: units, notes: r.notes, issues: r.issues || [], links: r.links || [], warnings: sheetWarnings.concat(r.warnings), docNames: docs.map(x => x.name), removeIds: [...S.removeIds], fresh: fresh, refreshed: refreshed };
       $('#uploadScrim').classList.remove('open');
       $('#rvBack').textContent = 'Back';
       renderReview();
@@ -1218,6 +1218,14 @@
     if (r.notes || issues.length) {
       h += `<div class="note claude-sum"><b>Summary</b>${r.notes ? `<p>${esc(r.notes)}</p>` : ''}${issues.length
         ? `<div class="sum-h">${issues.length} thing${issues.length === 1 ? '' : 's'} to check</div><ol>${issues.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}</div>`;
+    }
+    const links = r.links || [];
+    if (links.length) {
+      const okN = links.filter(l => l.ok).length;
+      const safe = (u) => /^https?:\/\//i.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\//, '').slice(0, 70))}</a>` : esc(u);
+      h += `<details class="note linked" ${links.some(l => !l.ok) ? 'open' : ''}><summary><b>Linked spec pages</b> · ${okN} read${okN === links.length ? '' : `, ${links.length - okN} couldn't be opened`}</summary><ul>${links.map(l =>
+        `<li class="${l.ok ? 'ok' : 'no'}">${l.ok ? '✓' : '✕'} ${l.ok && l.title ? `<b>${esc(l.title)}</b> · ` : ''}${safe(l.url)}${l.from ? ` <span class="muted">from ${esc(l.from)}</span>` : ''}${l.ok ? (l.cut ? ' <span class="muted">(long page: first part read)</span>' : '') : ` — <span class="warn">${esc(l.reason)}</span>`}</li>`).join('')}</ul>
+        ${links.some(l => !l.ok) ? '<p class="muted" style="margin:6px 0 0">For pages that couldn\'t be opened, download the specs and upload them as files.</p>' : ''}</details>`;
     }
     if (r.warnings && r.warnings.length) h += `<div class="note" style="border-color:var(--amber)">${esc(r.warnings.join('\n'))}</div>`;
     if (S.data.builds.length) {

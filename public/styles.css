@@ -301,3 +301,13 @@
   .cstate.open { background: var(--amber-wash); color: var(--amber); }
   .cstate.done { background: #e3f1e6; color: var(--green); }
   .group.conflict.resolved { border-color: var(--line); background: var(--panel-2); }
+
+
+  /* Review screen: linked spec pages */
+  .note.linked { white-space: normal; font-size: 13px; }
+  .note.linked summary { cursor: pointer; }
+  .note.linked ul { list-style: none; margin: 8px 0 0; padding: 0; }
+  .note.linked li { margin: 3px 0; overflow-wrap: anywhere; }
+  .note.linked li.ok { color: var(--text); }
+  .note.linked li.ok::first-letter { color: var(--green); }
+  .note.linked li.no::first-letter { color: var(--red); }
