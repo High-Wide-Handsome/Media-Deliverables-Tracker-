@@ -162,7 +162,7 @@
       if (st && Array.isArray(st.edits) && st.edits.length) editsFor[g.build_id] = st.edits;
     });
     // Same order as every other list: Video, HTML, Static; widest first; shortest video first.
-    const rank = (u) => (/video/i.test(u.media_type) || u.build_type === 'video') ? 0 : ((/^html/i.test(u.media_type) || u.build_type === 'html5') ? 1 : 2);
+    const rank = (u) => (/video/i.test(u.media_type) || u.build_type === 'video') ? 0 : ((/^html/i.test(u.media_type) || u.build_type === 'html5') ? 1 : ((/^other/i.test(u.media_type) || u.build_type === 'other') ? 3 : 2));
     const wh = (u) => { const d = HWH.parseDims(u.ad_unit_size) || HWH.parseDims(u.dimensions); return d ? d.split('x').map(Number) : [0, 0]; };
     const ordered = units.slice().sort((a, b) => rank(a) - rank(b) || wh(b)[0] - wh(a)[0] || wh(b)[1] - wh(a)[1] ||
       HWH.parseSeconds(a.length) - HWH.parseSeconds(b.length) || String(a.publisher).localeCompare(String(b.publisher)));
@@ -191,7 +191,7 @@
    * of the ad unit size, e.g. 728 in 728x90), then tallest; shortest video first.
    */
   function sortBuilds(list) {
-    const rank = (b) => b.media_type === 'Video' ? 0 : (b.media_type === 'HTML' ? 1 : 2);
+    const rank = (b) => b.media_type === 'Video' ? 0 : (b.media_type === 'HTML' ? 1 : (b.media_type === 'Other' ? 3 : 2));
     const wh = (b) => {
       const m = /(\d+)\s*[x×]\s*(\d+)/.exec(String(b.ad_unit_size || '') + ' ' + String(b.dimensions || ''));
       return m ? [Number(m[1]), Number(m[2])] : [0, 0];
@@ -1113,7 +1113,7 @@
     const same = (vals) => new Set(vals.map(v => String(v == null ? '' : v).trim().toLowerCase())).size <= 1;
     const rows = [
       ['Publisher / placement', rvPubCell, null, 'head'],
-      ['Media type', u => rvSel(u, 'media_type', ['Static', 'HTML', 'Video']), u => u.media_type],
+      ['Media type', u => rvSel(u, 'media_type', ['Static', 'HTML', 'Video', 'Other']), u => u.media_type],
       ['Length', u => rvInp(u, 'length', 's'), u => HWH.parseSeconds(u.length)],
       ['Ratio', u => rvInp(u, 'ratio', 's'), u => u.ratio],
       ['Dimensions', u => rvInp(u, 'dimensions', 'w'), u => HWH.parseDims(u.dimensions) || u.dimensions],
@@ -1141,7 +1141,7 @@
     const inp = (k, cls) => rvInp(u, k, cls);
     const sel = (k, opts) => rvSel(u, k, opts);
     return `<tr class="${u.reviewed ? 'reviewed' : ''}"><td>${rvPubCell(u)}</td>
-      <td>${sel('media_type', ['Static', 'HTML', 'Video'])}</td><td>${inp('length', 's')}</td><td>${inp('ratio', 's')}</td>
+      <td>${sel('media_type', ['Static', 'HTML', 'Video', 'Other'])}</td><td>${inp('length', 's')}</td><td>${inp('ratio', 's')}</td>
       <td>${inp('dimensions', 'w')}</td><td>${inp('max_weight', 's')}</td>
       <td>${reviewDeliver(u)}</td>
       <td>${sel('build_type', ['image', 'html5', 'video', 'other'])}</td>
@@ -1327,7 +1327,8 @@
       if (t.dataset.rf === 'media_type') {
         if (t.value === 'Video') u.build_type = 'video';
         else if (t.value === 'HTML') u.build_type = 'html5';
-        else if (u.build_type === 'video' || u.build_type === 'html5') u.build_type = 'image';
+        else if (t.value === 'Other') u.build_type = 'other';
+        else if (u.build_type === 'video' || u.build_type === 'html5' || u.build_type === 'other') u.build_type = 'image';
       }
     }
     renderReview();

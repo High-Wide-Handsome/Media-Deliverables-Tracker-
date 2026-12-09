@@ -22,7 +22,7 @@ module.exports = [
   '- placement: the placement or line-item name from the plan.',
   '- ad_unit_size: the size the plan names, in pixels as WIDTHxHEIGHT (e.g. 300x250).',
   '- dimensions: the pixel size of the file to deliver, as WIDTHxHEIGHT, for every unit including video. Fill it whenever the plan or specs give a pixel size anywhere; copy ad_unit_size when no different file size is specified. It differs when the spec asks for e.g. 2x retina or a specific video resolution. Leave it empty only when no pixel size is given at all (only a ratio).',
-  '- media_type: "Static" for images, "HTML" for HTML5 / rich media, "Video" for video.',
+  '- media_type: "Static" for images, "HTML" for HTML5 / rich media, "Video" for video, "Other" for anything else (for example audio or text-only native).',
   '- length: video duration written like :06, :15, :30 (1:00 for a minute). Empty for static.',
   '- platform: where it is seen, e.g. Desktop, Mobile, CTV, Desktop / Mobile.',
   '- ratio: as written, e.g. 1:1, 16:9, 9:16, 4:5. Only when the documents state it.',
