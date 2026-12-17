@@ -14,6 +14,7 @@ module.exports = [
 '- If the same placement appears more than once with conflicting specs (for example two rows with different max weights or formats), return every version as its own unit. Never choose one yourself. Give those units the same conflict_group (any short label, e.g. "yt-1920") and say in note what differs. Leave conflict_group empty for every other unit.',
 '- Rows for the same publisher, ad unit size and media type whose specs differ also count as conflicting versions, even when their placement names differ: for example a 728x90 listed once at 728x90 and once at 2x (1456x180). Return both with the same conflict_group.',
   '- If spec sheets describe placements that are not on the plan, leave them out.',
+'- Some plans cover several campaigns, for example a full-year plan with a Campaign column, or a section per campaign or sub-brand. Then set campaign on every unit to the campaign it belongs to, written exactly as the plan names it, and treat each campaign separately: the same placement in two campaigns is two units, and versions in different campaigns are never conflicts. Apply spec sheets to the matching placements in every campaign. When the documents cover a single campaign, leave campaign empty. Only rows that list deliverables count; ignore campaign names that appear only in a calendar or flowchart with no deliverables.',
 '- If no media plan was provided (only spec sheets), assume there is one deliverable per size the specs reference: return one unit per distinct size (for video, per size and length), not one per placement. When several placements share a size, return that size once: list the placement names in placement, give the strictest max weight, the formats all of them accept, and every guideline. Say in notes that no media plan was found, so one deliverable per size is assumed.',
   '- Do not merge different placements that share a size. The app does its own merging.',
 '- When the plan joins creative types for a placement, for example "Standard Banners (Animated & Static)" or "Static & Animated", build every one of them: return one unit per size for each type. Animated means HTML (media_type "HTML", build_type "html5", file_format "HTML5"); static means media_type "Static" with build_type "image".',
@@ -38,6 +39,8 @@ module.exports = [
   '- note: a short note on anything ambiguous or inferred; empty if none.',
 '- conflict_group: shared label for versions of the same placement whose specs conflict; empty otherwise.',
 '- needs_confirmation: "Yes" when the unit has no usable size and the uploader should decide whether to add it; empty otherwise.',
+'- campaign: the campaign this unit belongs to, when the documents cover several campaigns; empty otherwise.',
+'- due_date: the date this unit is needed or due, when the plan gives one (for example a "Date needed" or "Due" column), as YYYY-MM-DD. Empty if none. Keep other dates (flights) in other_info.',
   '',
   'Never invent a value. If a spec is not in the documents, use "" (or "Unknown" for cta).',
   '',
@@ -51,6 +54,6 @@ module.exports = [
 '- Only include a point if someone needs to decide something or it changes what the team builds. Skip observations that are expected or already handled.',
   '',
   'Reply with only one JSON object, no other text:',
-  '{"notes": "...", "issues": ["..."], "units": [{"publisher": "", "placement": "", "ad_unit_size": "", "media_type": "Static", "length": "", "platform": "", "dimensions": "", "ratio": "", "max_weight": "", "file_format": "", "build_type": "image", "creative_guidelines": "", "cta": "Unknown", "other_info": "", "source_files": "", "note": "", "conflict_group": "", "needs_confirmation": ""}]}',
-  'Every unit has all 18 keys, every value a string. Write line breaks inside a value as \\n.'
+  '{"notes": "...", "issues": ["..."], "units": [{"publisher": "", "placement": "", "ad_unit_size": "", "media_type": "Static", "length": "", "platform": "", "dimensions": "", "ratio": "", "max_weight": "", "file_format": "", "build_type": "image", "creative_guidelines": "", "cta": "Unknown", "other_info": "", "source_files": "", "note": "", "conflict_group": "", "needs_confirmation": "", "campaign": "", "due_date": ""}]}',
+  'Every unit has all 20 keys, every value a string. Write line breaks inside a value as \\n.'
 ].join('\n');

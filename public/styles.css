@@ -333,3 +333,19 @@
   .sub tr.removed td { opacity: 0.45; }
   .sub tr.removed td.buildcell { opacity: 1; }
   .sub tr.removed .pubcell { text-decoration: line-through; }
+
+  /* Plans with several campaigns */
+  .note.campbox { white-space: normal; font-size: 13px; }
+  .campbox .sub { width: auto; }
+  .campbox tr.off td { opacity: 0.5; }
+  .campbox input.campname { width: 300px; max-width: 100%; }
+  .camp-h { display: flex; align-items: baseline; gap: 12px; margin: 34px 0 4px; padding: 10px 0 6px; border-bottom: 2px solid var(--text); }
+  .camp-h .t { font-size: 18px; font-weight: 700; }
+  .camp-h .d { color: var(--muted); font-size: 13px; }
+  .camp-h.off { opacity: 0.5; border-bottom-style: dashed; }
+  .banner.split { background: #f6eef9; border-color: #d9bfe6; color: inherit; }
+  .banner.split a { color: var(--pink); font-weight: 600; }
+
+  /* Tracker: due date */
+  td.due { white-space: nowrap; }
+  .overdue { color: #c0392b; font-weight: 600; }

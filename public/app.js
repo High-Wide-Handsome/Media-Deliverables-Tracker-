@@ -13,9 +13,9 @@
 
   const TRACK = [['hwh_review', 'HWH review'], ['brand_review', 'Brand review'], ['brand_approved', 'Brand approved'], ['delivered', 'Delivered']];
   const PLAN_FIELDS = ['publisher', 'ad_unit_size', 'media_type', 'length', 'platform', 'dimensions', 'ratio', 'max_weight', 'file_format',
-    'creative_guidelines', 'cta', 'other_info', 'placement', 'build_type', 'note', 'source', 'variant', 'deliver_format', 'id'];
+    'creative_guidelines', 'cta', 'other_info', 'placement', 'build_type', 'note', 'source', 'variant', 'deliver_format', 'id', 'campaign', 'due_date'];
   const SNAPSHOT_FIELDS = ['label', 'build_id', 'ad_unit_size', 'media_type', 'length', 'dimensions', 'ratio', 'max_weight', 'file_format', 'deliver_format',
-    'creative_guidelines', 'cta', 'publishers', 'platforms', 'other_info'];
+    'creative_guidelines', 'cta', 'due_date', 'publishers', 'platforms', 'other_info'];
 
   const S = {
     started: false, dbMissing: false, setupMissing: false, signedIn: false, wrongAccount: '', canWrite: true, myName: '',
@@ -155,7 +155,7 @@
    * read from the documents, so "Reset to plan values" can always go back.
    */
   function planView(units, groups, raw) {
-    const FIELD = { publishers: 'publisher', ratio: 'ratio', max_weight: 'max_weight', file_format: 'file_format', creative_guidelines: 'creative_guidelines', cta: 'cta', length: 'length' };
+    const FIELD = { publishers: 'publisher', ratio: 'ratio', max_weight: 'max_weight', file_format: 'file_format', creative_guidelines: 'creative_guidelines', cta: 'cta', length: 'length', due_date: 'due_date' };
     const editsFor = {};
     groups.forEach(g => {
       const st = raw.builds[Store.keyFor(g.build_id)];
@@ -265,6 +265,15 @@
 
   function banners() {
     let h = '';
+    const c = S.data && S.data.campaign;
+    if (c && Array.isArray(c.split_into) && c.split_into.length) {
+      const live = c.split_into.map(x => (S.campaigns || []).find(k => k.id === x.id && k.status !== 'Archived')).filter(Boolean);
+      if (live.length) h += `<div class="banner split">This plan covers several campaigns, each with its own tracker: ${live.map(k => `<a href="#c-${esc(k.id)}">${esc(k.name)}</a>`).join(' · ')}. Upload an updated plan here to update them all.</div>`;
+    }
+    if (c && c.plan_campaign && c.parent_id) {
+      const par = (S.campaigns || []).find(k => k.id === c.parent_id);
+      h += `<div class="banner split">“${esc(c.plan_campaign)}” from ${par ? `<a href="#c-${esc(par.id)}">${esc(par.name)}</a>` : 'a plan with several campaigns'}. Re-reading here keeps only this campaign's placements.</div>`;
+    }
     if (S.campaignStale || S.stale) h += `<div class="banner">Can't reach the tracker's storage right now. What you see may be out of date.</div>`;
     return h;
   }
@@ -332,7 +341,7 @@
   function buildTable(list, mode) {
     if (!list.length) return `<div class="tablewrap"><div class="empty" style="padding:36px">Nothing matches this filter.</div></div>`;
     let h = `<div class="tablewrap"><table><thead><tr>
-      <th>Ad unit size</th><th>Media type</th><th>Length</th><th>Ratio</th><th>Dimensions</th><th>Max weight</th><th>Deliver as</th><th>Creative guidelines</th><th class="c">CTA</th>
+      <th>Ad unit size</th><th>Media type</th><th>Length</th><th>Ratio</th><th>Dimensions</th><th>Max weight</th><th>Deliver as</th><th>Creative guidelines</th><th class="c">CTA</th><th>Due</th>
       ${TRACK.map(t => `<th class="c">${t[1].replace(' ', '<br>')}</th>`).join('')}<th></th></tr></thead><tbody>`;
     const counts = {};
     list.forEach(b => { counts[pubKey(b)] = (counts[pubKey(b)] || 0) + 1; });
@@ -340,7 +349,7 @@
     list.slice().sort((a, b) => pubKey(a).localeCompare(pubKey(b))).forEach(b => {
       if (pubKey(b) !== lastPub) {
         lastPub = pubKey(b);
-        h += `<tr class="pubgroup"><td colspan="14">${esc(pubLabel(b))}<span class="n">${counts[lastPub]} build${counts[lastPub] === 1 ? '' : 's'}</span></td></tr>`;
+        h += `<tr class="pubgroup"><td colspan="15">${esc(pubLabel(b))}<span class="n">${counts[lastPub]} build${counts[lastPub] === 1 ? '' : 's'}</span></td></tr>`;
       }
       const ed = editedSet(b);
       const dash = '<span class="muted">—</span>';
@@ -365,6 +374,7 @@
         <td>${deliverCell(b, cell)}</td>
         <td>${cell('creative_guidelines', '', b.creative_guidelines ? `<div class="gl full">${esc(b.creative_guidelines)}</div>` : dash)}</td>
         <td class="c">${cell('cta', b.cta === 'Yes' ? 'cta-yes' : '', esc(b.cta) || '<span class="muted">?</span>')}</td>
+        <td class="val due">${cell('due_date', isOverdue(b) ? 'overdue' : '', b.due_date ? esc(HWH.dueLabel(b.due_date)) : dash)}</td>
         ${TRACK.map(t => {
           const by = b[t[0] + '_by'];
           const tip = by ? 'Ticked by ' + name(by) + ' · ' + fmt(b[t[0] + '_at']) : t[1];
@@ -377,6 +387,13 @@
       if (isOpen) h += detailRow(b);
     });
     return h + '</tbody></table></div>';
+  }
+
+  /** Past its due date and not delivered yet. */
+  function isOverdue(b) {
+    const ms = HWH.parseDate(b.due_date);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    return !b.delivered && ms != null && ms < today.getTime();
   }
 
   /** Tracker "Deliver as": a dropdown when the build accepts several formats, plus what the specs accept. */
@@ -398,7 +415,7 @@
     const units = Number(b.unit_count) ? S.data.units.filter(u => u.build_id === b.build_id) : [];
     const ed = editedSet(b);
     const merged = units.length > 1;
-    let h = `<tr class="detail"><td colspan="14">`;
+    let h = `<tr class="detail"><td colspan="15">`;
     if (b.flags) h += `<div class="note" style="border-color:var(--amber)">${esc(b.flags)}</div>`;
     if (b.merge_notes) h += `<div class="note">${esc(b.merge_notes)}</div>`;
     h += `<div class="detail-grid">
@@ -407,7 +424,7 @@
         <h4 style="margin-top:14px">Team notes</h4><textarea data-notes="${esc(b.key)}" ${ro() ? 'readonly' : ''} placeholder="Anything the team should know about this build" aria-label="Team notes">${esc(b.notes)}</textarea></div>
     </div>`;
     if (ed.size) {
-      const LABEL = { publishers: 'Publisher', length: 'Length', ratio: 'Ratio', max_weight: 'Max Weight', file_format: 'Accepted Formats', creative_guidelines: 'Creative Guidelines', cta: 'CTA' };
+      const LABEL = { publishers: 'Publisher', length: 'Length', ratio: 'Ratio', max_weight: 'Max Weight', file_format: 'Accepted Formats', creative_guidelines: 'Creative Guidelines', cta: 'CTA', due_date: 'Due Date' };
       h += `<p class="muted" style="font-size:13px">Edited on the tracker: ${esc([...ed].map(f => LABEL[f] || f).join(', '))} ${ro() ? '' : `<button class="btn sm" data-reset="${esc(b.key)}" style="margin-left:8px">Reset to plan values</button>`}</p>`;
     }
     if (!Number(b.unit_count)) h += `<p class="muted" style="font-size:13px">Not on the current plan.</p>`;
@@ -433,7 +450,7 @@
   /* ---------------- full plan + documents ---------------- */
   const PLAN_VIEW = [['publisher', 'Publisher'], ['ad_unit_size', 'Size'], ['media_type', 'Media type'], ['length', 'Length'], ['platform', 'Platform'],
     ['ratio', 'Ratio'], ['dimensions', 'Dimensions'], ['max_weight', 'Max weight'], ['file_format', 'Format'], ['creative_guidelines', 'Creative guidelines'],
-    ['cta', 'CTA'], ['other_info', 'Other info'], ['placement', 'Placement'], ['source', 'Source']];
+    ['cta', 'CTA'], ['due_date', 'Due'], ['other_info', 'Other info'], ['placement', 'Placement'], ['source', 'Source']];
 
   function renderPlan() {
     const d = S.data;
@@ -673,20 +690,20 @@
     const yes = (v) => v ? 'Yes' : '';
     return [
       { title: 'Builds',
-        head: ['Ad unit size', 'Media type', 'Length', 'Ratio', 'Dimensions', 'Max weight', 'Deliver as', 'File format', 'Creative guidelines', 'CTA',
+        head: ['Ad unit size', 'Media type', 'Length', 'Ratio', 'Dimensions', 'Max weight', 'Deliver as', 'File format', 'Creative guidelines', 'CTA', 'Due',
           'HWH review', 'Brand review', 'Brand approved', 'Delivered', 'Status', 'Publishers', 'Platforms', 'Placements', 'Check',
           'Merge notes', 'Team notes', 'Other info', 'HWH review by', 'Brand review by', 'Brand approved by', 'Delivered by', 'Edited on tracker'],
-        rows: d.builds.map(b => [b.ad_unit_size, b.media_type, b.length, b.ratio, b.dimensions, b.max_weight, b.deliver_format, b.file_format, b.creative_guidelines, b.cta,
+        rows: d.builds.map(b => [b.ad_unit_size, b.media_type, b.length, b.ratio, b.dimensions, b.max_weight, b.deliver_format, b.file_format, b.creative_guidelines, b.cta, b.due_date,
           yes(b.hwh_review), yes(b.brand_review), yes(b.brand_approved), yes(b.delivered), b.status, b.publishers, b.platforms, Number(b.unit_count) || 0,
           b.flags, b.merge_notes, b.notes, b.other_info,
           ...TRACK.map(t => b[t[0] + '_by'] ? name(b[t[0] + '_by']) + ' · ' + fmt(b[t[0] + '_at']) : ''), b.edited_fields]),
-        widths: [14, 14, 8, 12, 10, 11, 11, 16, 50, 8, 10, 10, 10, 10, 11, 30, 20, 10, 40, 40, 40, 40, 24, 24, 24, 24, 20] },
+        widths: [14, 14, 8, 12, 10, 11, 11, 16, 50, 8, 11, 10, 10, 10, 10, 11, 30, 20, 10, 40, 40, 40, 40, 24, 24, 24, 24, 20] },
       { title: 'Full Media Plan',
         head: ['Publisher', 'Ad unit size', 'Media type', 'Length', 'Platform', 'Ratio', 'Dimensions', 'Max weight', 'Deliver as', 'File format', 'Creative guidelines',
-          'CTA', 'Other info', 'Placement / line item', 'Build type', 'Parser note', 'Source documents', 'Build separately', 'Build'],
+          'CTA', 'Due', 'Other info', 'Placement / line item', 'Build type', 'Parser note', 'Source documents', 'Build separately', 'Build'],
         rows: d.planView.map(u => [u.publisher, u.ad_unit_size, u.media_type, u.length, u.platform, u.ratio, u.dimensions, u.max_weight, HWH.fmtLabel(HWH.deliverFormat(u)), u.file_format,
-          u.creative_guidelines, u.cta, u.other_info, u.placement, u.build_type, u.note, u.source, u.variant, u.build_id]),
-        widths: [18, 12, 10, 8, 14, 12, 8, 10, 11, 16, 50, 8, 40, 28, 10, 30, 24, 10, 36] },
+          u.creative_guidelines, u.cta, u.due_date, u.other_info, u.placement, u.build_type, u.note, u.source, u.variant, u.build_id]),
+        widths: [18, 12, 10, 8, 14, 12, 8, 10, 11, 16, 50, 8, 11, 40, 28, 10, 30, 24, 10, 36] },
       { title: 'Sources',
         head: ['Name', 'Kind', 'Status', 'Added by', 'Added', 'Note'],
         rows: d.sources.map(s => [s.name, s.kind, s.status === 'Active' ? 'In use' : 'Replaced', name(s.added_by), fmt(s.added_at), s.note]),
@@ -1058,7 +1075,8 @@
         return o;
       }), S.data.units);
       busy(false);
-      S.review = { units: units, notes: r.notes, issues: r.issues || [], links: r.links || [], warnings: sheetWarnings.concat(r.warnings), docNames: docs.map(x => x.name), removeIds: [...S.removeIds], fresh: fresh, refreshed: refreshed };
+      const split = splitCampaigns(units);
+      S.review = { split: split.list, units: split.units, notes: r.notes, issues: r.issues || [], links: r.links || [], warnings: sheetWarnings.concat(r.warnings, split.warnings), docNames: docs.map(x => x.name), removeIds: [...S.removeIds], fresh: fresh, refreshed: refreshed };
       $('#uploadScrim').classList.remove('open');
       $('#rvBack').textContent = 'Back';
       renderReview();
@@ -1069,6 +1087,31 @@
     }
   });
   document.addEventListener('click', e => { if (e.target.id === 'busyStop' && S.ctl) S.ctl.abort(); });
+
+  /* ---------------- plans with several campaigns ---------------- */
+  const campKey = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const liveCampaignNamed = (nm) => (S.campaigns || []).find(c => c.status !== 'Archived' && campKey(c.name) === campKey(nm));
+
+  /**
+   * Claude tags each unit with its campaign when a plan covers several.
+   * - In a campaign made by an earlier split, keep only that campaign's units.
+   * - Otherwise, with two or more campaigns, list them so the uploader can name, untick or merge them;
+   *   each becomes its own tracker on Save.
+   */
+  function splitCampaigns(units) {
+    const own = S.data.campaign.plan_campaign;
+    const names = [...new Map(units.filter(u => campKey(u.campaign)).map(u => [campKey(u.campaign), String(u.campaign).trim()])).values()];
+    if (own) {
+      const mine = units.filter(u => !campKey(u.campaign) || campKey(u.campaign) === campKey(own));
+      const others = names.filter(n => campKey(n) !== campKey(own));
+      return { list: null, units: mine, warnings: others.length ? [`This plan covers ${names.length} campaigns. Only “${own}” placements were kept for this tracker; ${others.length} other campaign${others.length === 1 ? ' was' : 's were'} left out.`] : [] };
+    }
+    if (names.length < 2) return { list: null, units: units, warnings: [] };
+    const base = String(S.data.campaign.name || '').trim();
+    const list = names.map(n => ({ key: campKey(n), found: n, name: base ? base + ' – ' + n : n, include: true }));
+    if (units.some(u => !campKey(u.campaign))) list.push({ key: '', found: 'No campaign listed', name: base, include: true, here: true });
+    return { list: list, units: units, warnings: [] };
+  }
 
   /* ---------------- review ---------------- */
   /**
@@ -1130,6 +1173,7 @@
       ['Dimensions', u => rvInp(u, 'dimensions', 'w'), u => HWH.parseDims(u.dimensions) || u.dimensions],
       ['Max weight', u => rvInp(u, 'max_weight', 's'), u => HWH.parseKB(u.max_weight)],
       ['Deliver as', reviewDeliver, u => HWH.deliverFormat(u)],
+      ['Due', u => rvInp(u, 'due_date', 's'), u => HWH.parseDate(u.due_date)],
       ['Build type', u => rvSel(u, 'build_type', ['image', 'html5', 'video', 'other']), u => u.build_type],
       ['CTA', u => esc(u.cta) || '—', u => u.cta],
       opts.confirm ? ['Instructions', u => `<div class="instr">${esc([u.creative_guidelines, u.other_info].filter(x => String(x || '').trim()).join('\n')) || '<span class="muted">None given</span>'}</div>`, null] : null,
@@ -1154,7 +1198,7 @@
     return `<tr class="${u.decision === 'remove' ? 'removed' : (u.reviewed ? 'reviewed' : '')}"><td>${rvPubCell(u)}</td>
       <td>${sel('media_type', ['Static', 'HTML', 'Video', 'Other'])}</td><td>${inp('length', 's')}</td><td>${inp('ratio', 's')}</td>
       <td>${inp('dimensions', 'w')}</td><td>${inp('max_weight', 's')}</td>
-      <td>${reviewDeliver(u)}</td>
+      <td>${reviewDeliver(u)}</td><td>${inp('due_date', 's')}</td>
       <td>${sel('build_type', ['image', 'html5', 'video', 'other'])}</td>
       <td class="buildcell">${u.decision === 'remove' ? `<button class="btn sm choice rm-on" data-undo="${esc(u.id)}" title="Removed when you click Save">Removed · undo</button>` : variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`, true)}</td>
       <td class="muted" style="font-size:12px;max-width:220px">${esc(u.note)}</td>
@@ -1170,7 +1214,7 @@
     if (HWH.notMp4(u)) h += '<span class="flag inline">Not MP4</span>';
     return h + `<div class="muted" style="font-size:11.5px;margin-top:3px">Accepts ${esc(u.file_format) || '—'}</div>`;
   }
-  const UNIT_HEAD = `<thead><tr><th>Publisher / placement</th><th>Media type</th><th>Length</th><th>Ratio</th><th>Dimensions</th><th>Max weight</th><th>Deliver as</th><th>Build type</th><th>Build</th><th>Parser note</th><th class="c">Reviewed</th></tr></thead>`;
+  const UNIT_HEAD = `<thead><tr><th>Publisher / placement</th><th>Media type</th><th>Length</th><th>Ratio</th><th>Dimensions</th><th>Max weight</th><th>Deliver as</th><th>Due</th><th>Build type</th><th>Build</th><th>Parser note</th><th class="c">Reviewed</th></tr></thead>`;
 
   /**
    * Versions of the same deliverable whose specs conflict:
@@ -1187,14 +1231,14 @@
     const out = [], rest = [], tagged = new Map();
     units.forEach(u => {
       if (!u.conflict_group) { rest.push(u); return; }
-      const k = norm(u.conflict_group);
+      const k = norm(u.campaign) + '|' + norm(u.conflict_group);   // never across campaigns
       if (!tagged.has(k)) tagged.set(k, []);
       tagged.get(k).push(u);
     });
     tagged.forEach((us, k) => { if (us.length > 1) out.push({ key: 'g:' + k, units: us }); else rest.push(us[0]); });
     const same = new Map();
     rest.forEach(u => {
-      const k = [u.publisher, nominal(u), HWH.parseSeconds(u.length), u.media_type].map(norm).join('|');
+      const k = [u.campaign, u.publisher, nominal(u), HWH.parseSeconds(u.length), u.media_type].map(norm).join('|');
       if (!same.has(k)) same.set(k, []);
       same.get(k).push(u);
     });
@@ -1226,28 +1270,38 @@
       return [d || u.ratio ? 0 : 1, t, -HWH.aspectOf(u.ratio, d), -w, -h, HWH.parseSeconds(u.length)];
     };
     const byOrder = (a, b) => { const x = orderKey(a), y = orderKey(b); for (let i = 0; i < x.length; i++) { if (x[i] !== y[i]) return x[i] - y[i]; } return 0; };
-    const conflicts = conflictGroups(r.units).sort((a, b) => byOrder(a.units[0], b.units[0]));
-    const inConflict = new Set(conflicts.flatMap(c => c.units.map(u => u.id)));
-    const toConfirm = confirmUnits(r.units, inConflict).sort(byOrder);
-    const inConfirm = new Set(toConfirm.map(u => u.id));
-    const live = r.units.filter(u => u.decision !== 'remove' && u.include !== 'skip');
-    const groups = HWH.groupUnits(live);
-    const current = S.data.builds.map(b => Object.assign({}, b));
-    const diff = HWH.diffBuilds(current, groups);
     const byId = Object.fromEntries(r.units.map(u => [u.id, u]));
-    // Deliverables marked Remove stay where they are (faded, with Undo) until Save.
-    const listGroups = HWH.groupUnits(r.units.filter(u => u.include !== 'skip' && !inConflict.has(u.id) && !inConfirm.has(u.id)));
-    const merged = listGroups.filter(g => g.unit_count > 1);
-    const single = listGroups.filter(g => g.unit_count === 1);
-    const openConflicts = conflicts.filter(c => !c.resolved).length;
-    const attention = single.filter(g => g.flags || g.parser_notes);
-    const plain = single.filter(g => !(g.flags || g.parser_notes));
-
-    const reviewable = live.filter(u => !inConflict.has(u.id) && !inConfirm.has(u.id));   // decided, not ticked
-    const openConfirm = toConfirm.filter(u => !u.include).length;
-    const done = reviewable.filter(u => u.reviewed).length;
-    $('#reviewLede').innerHTML = esc(`Read ${r.docNames.length} document${r.docNames.length === 1 ? '' : 's'}: found ${live.length} placements, which come to ${groups.length} builds. Nothing is saved until you click Save.`) +
-      ` <span class="rv-count">${done} of ${reviewable.length} reviewed.</span>` +
+    // Everything a list of units needs on the review screen. A plan with several campaigns
+    // gets one of these per campaign, so placements never merge or conflict across campaigns.
+    const partsOf = (units) => {
+      const conflicts = conflictGroups(units).sort((a, b) => byOrder(a.units[0], b.units[0]));
+      const inConflict = new Set(conflicts.flatMap(c => c.units.map(u => u.id)));
+      const toConfirm = confirmUnits(units, inConflict).sort(byOrder);
+      const inConfirm = new Set(toConfirm.map(u => u.id));
+      const live = units.filter(u => u.decision !== 'remove' && u.include !== 'skip');
+      // Deliverables marked Remove stay where they are (faded, with Undo) until Save.
+      const listGroups = HWH.groupUnits(units.filter(u => u.include !== 'skip' && !inConflict.has(u.id) && !inConfirm.has(u.id)));
+      const single = listGroups.filter(g => g.unit_count === 1);
+      return { conflicts, toConfirm, live, groups: HWH.groupUnits(live),
+        merged: listGroups.filter(g => g.unit_count > 1),
+        attention: single.filter(g => g.flags || g.parser_notes),
+        plain: single.filter(g => !(g.flags || g.parser_notes)),
+        openConflicts: conflicts.filter(c => !c.resolved).length,
+        openConfirm: toConfirm.filter(u => !u.include).length,
+        reviewable: live.filter(u => !inConflict.has(u.id) && !inConfirm.has(u.id)) };   // decided, not ticked
+    };
+    const camps = r.split ? r.split.map(c => Object.assign({}, c, { p: partsOf(r.units.filter(u => campKey(u.campaign) === c.key)) })) : null;
+    const counted = camps ? camps.filter(c => c.include).map(c => c.p) : [partsOf(r.units)];
+    const sum = (f) => counted.reduce((n, p) => n + f(p), 0);
+    const live = [].concat(...counted.map(p => p.live));
+    const groupsN = sum(p => p.groups.length);
+    const openConflicts = sum(p => p.openConflicts), openConfirm = sum(p => p.openConfirm);
+    const reviewableN = sum(p => p.reviewable.length), done = sum(p => p.reviewable.filter(u => u.reviewed).length);
+    const one = camps ? null : counted[0];
+    const diff = one ? HWH.diffBuilds(S.data.builds.map(b => Object.assign({}, b)), one.groups) : null;
+    const nCamps = camps ? camps.filter(c => c.include).length : 0;
+    $('#reviewLede').innerHTML = esc(`Read ${r.docNames.length} document${r.docNames.length === 1 ? '' : 's'}: found ${live.length} placements, which come to ${groupsN} builds${camps ? ` across ${nCamps} campaign${nCamps === 1 ? '' : 's'}` : ''}. Nothing is saved until you click Save.`) +
+      ` <span class="rv-count">${done} of ${reviewableN} reviewed.</span>` +
       (openConflicts ? ` <span class="rv-conflicts">${openConflicts} conflict${openConflicts === 1 ? '' : 's'} to resolve.</span>` : '') +
       (openConfirm ? ` <span class="rv-conflicts" style="color:var(--pink)">${openConfirm} unit${openConfirm === 1 ? '' : 's'} to confirm.</span>` : '');
 
@@ -1266,7 +1320,8 @@
         ${links.some(l => !l.ok) ? '<p class="muted" style="margin:6px 0 0">For pages that couldn\'t be opened, download the specs and upload them as files.</p>' : ''}</details>`;
     }
     if (r.warnings && r.warnings.length) h += `<div class="note" style="border-color:var(--amber)">${esc(r.warnings.join('\n'))}</div>`;
-    if (S.data.builds.length) {
+    if (camps) h += campaignsBox(camps);
+    if (diff && S.data.builds.length) {
       h += `<div class="pills"><span><b>${diff.added.length}</b> new builds</span><span><b>${diff.kept.length}</b> already on the tracker (progress kept)</span>
         <span><b>${diff.gone.length}</b> no longer on the plan</span></div>`;
       if (diff.gone.length) {
@@ -1288,6 +1343,10 @@
           : `<table class="sub">${UNIT_HEAD}<tbody>${g.unit_ids.map(id => unitRow(byId[id])).join('')}</tbody></table>`}</div></div>`;
     };
 
+    const sections = (P) => {
+    const { conflicts, toConfirm, merged, attention, plain } = P;
+    const openConflicts = P.openConflicts, openConfirm = P.openConfirm;
+    let h = '';
     if (conflicts.length) {
       h += `<div class="section-h" style="color:var(--amber)">Conflicts to resolve · ${openConflicts} of ${conflicts.length} open</div>
         <p class="muted" style="font-size:13px;margin:-4px 0 10px">The documents list these more than once with different specs. Mark each version Keep or Remove; versions marked Remove are dropped when you click Save. Choose “Keep both” only if they really are separate deliverables.</p>`;
@@ -1329,17 +1388,50 @@
       h += `<div class="section-h">Single-placement builds · ${plain.length}</div>`;
       h += `<div style="overflow-x:auto"><table class="sub">${UNIT_HEAD}<tbody>${plain.map(g => unitRow(byId[g.unit_ids[0]])).join('')}</tbody></table></div>`;
     }
-    if (!groups.length) h += `<div class="empty"><h2>No ad units found</h2><p>Claude didn't find any placements in these documents. Go back and check the uploads.</p></div>`;
+    return h;
+    };
+    if (camps) {
+      camps.forEach(c => {
+        h += `<div class="camp-h ${c.include ? '' : 'off'}" id="camp-${esc(c.key || 'none')}"><span class="t">${esc(c.found)}</span><span class="d">→ ${c.include ? esc(c.here ? 'this campaign' : c.name) : 'left out'} · ${c.p.live.length} placement${c.p.live.length === 1 ? '' : 's'} · ${c.p.groups.length} build${c.p.groups.length === 1 ? '' : 's'}</span></div>`;
+        if (c.include) h += sections(c.p);
+      });
+    } else {
+      h += sections(one);
+    }
+    if (!groupsN) h += `<div class="empty"><h2>No ad units found</h2><p>Claude didn't find any placements in these documents${camps ? ', or every campaign is unticked' : ''}. Go back and check the uploads.</p></div>`;
 
     const scroller = $('#reviewScrim');
     const top = scroller.scrollTop;
     $('#reviewBody').innerHTML = h;
     scroller.scrollTop = top;
-    $('#rvSave').disabled = !groups.length;
+    $('#rvSave').disabled = !groupsN;
+  }
+
+  /** The campaigns a multi-campaign plan was split into: tick, name, see where each goes. */
+  function campaignsBox(camps) {
+    const rows = camps.map((c, i) => {
+      const ex = !c.here && liveCampaignNamed(c.name);
+      const where = c.here ? 'Saved to this campaign' : (ex ? (ex.id === S.cid ? 'Saved to this campaign' : 'Updates the existing campaign') : 'New campaign');
+      return `<tr class="${c.include ? '' : 'off'}"><td class="c"><input type="checkbox" class="box" data-camp-inc="${i}" ${c.include ? 'checked' : ''} aria-label="Include ${esc(c.found)}"></td>
+        <td><b>${esc(c.found)}</b></td>
+        <td>${c.here ? `<span class="muted">${esc(c.name)}</span>` : `<input class="campname" data-camp-name="${i}" value="${esc(c.name)}" aria-label="Campaign name for ${esc(c.found)}">`}</td>
+        <td class="muted">${c.p.live.length} placement${c.p.live.length === 1 ? '' : 's'} → ${c.p.groups.length} build${c.p.groups.length === 1 ? '' : 's'}</td>
+        <td><span class="cstate ${ex || c.here ? 'done' : 'open'}">${where}</span></td></tr>`;
+    }).join('');
+    return `<div class="note campbox"><b>This plan covers ${camps.filter(c => !c.here).length} campaigns</b>
+      <p class="muted" style="margin:4px 0 8px">Each ticked campaign gets its own tracker when you click Save. Rename them here; give two the same name to combine them. Spec sheets apply to every campaign.</p>
+      <table class="sub"><thead><tr><th class="c">Save</th><th>Campaign on the plan</th><th>Tracker name</th><th>Size</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
   $('#reviewBody').addEventListener('change', async e => {
     const t = e.target;
+    if (t.dataset.campInc !== undefined) { S.review.split[Number(t.dataset.campInc)].include = t.checked; renderReview(); return; }
+    if (t.dataset.campName !== undefined) {
+      const c = S.review.split[Number(t.dataset.campName)];
+      c.name = t.value.trim() || c.name;
+      renderReview();
+      return;
+    }
     if (!t.dataset.ru) return;
     const u = S.review.units.find(x => x.id === t.dataset.ru);
     if (!u) return;
@@ -1422,6 +1514,7 @@
       const go = await ask({ title: openConflicts + ' conflict' + (openConflicts === 1 ? '' : 's') + ' not resolved', text: 'Versions you haven\'t marked will all be saved to the tracker. You can still remove extras there later.', ok: 'Save anyway', cancel: 'Go back' });
       if (!go) return;
     }
+    if (r.split) { saveSplit(r); return; }
     busy(true, 'Saving to the tracker…');
     const before = new Set(S.data.builds.map(b => b.key));
     try {
@@ -1453,6 +1546,76 @@
       render();
     } catch (e) { fail(e); }
   });
+
+  /**
+   * Saves a plan that covers several campaigns: the documents stay here, and each ticked
+   * campaign's placements become their own tracker (a new campaign, or the live one with
+   * that name). Campaigns that share a name are combined.
+   */
+  async function saveSplit(r) {
+    const keep = (u) => u.decision !== 'remove' && u.include !== 'skip';
+    const conflictIds = new Set(conflictGroups(r.units).flatMap(c => c.units.map(u => u.id)));
+    const undecided = confirmUnits(r.units, conflictIds).filter(u => !u.include);
+    undecided.forEach(u => { u.include = 'add'; });   // already asked on Save
+    const targets = new Map();
+    r.split.filter(c => c.include).forEach(c => {
+      const k = c.here ? '\u0000here' : campKey(c.name);
+      if (!targets.has(k)) targets.set(k, { name: c.here ? S.data.campaign.name : c.name, here: !!c.here, found: [], units: [] });
+      const t = targets.get(k);
+      t.found.push(c.found);
+      t.units.push(...r.units.filter(u => campKey(u.campaign) === c.key && keep(u)));
+    });
+    busy(true, 'Saving the documents…');
+    try {
+      // The documents stay with this campaign; each campaign's tracker gets a copy so it can be re-read on its own.
+      const copies = [];
+      for (const p of r.fresh) {
+        busy(true, 'Saving ' + esc(p.name) + '…');
+        const src = { name: p.name, kind: p.kind, text: p.text, images: p.images, note: p.note, ref: p.ref, link: p.link, status: 'Active' };
+        await Store.addSource(S.cid, src);
+        copies.push(src);
+      }
+      for (const g of (r.refreshed || [])) if (Store.setSourceText) await Store.setSourceText(S.cid, g.id, g);
+      for (const id of r.removeIds) await Store.setSourceStatus(S.cid, id, 'Removed');
+      for (const s0 of S.data.sources.filter(x => x.status === 'Active' && !r.removeIds.includes(x.id))) {
+        const g = (r.refreshed || []).find(x => x.id === s0.id);
+        copies.push({ name: s0.name, kind: s0.kind, text: g ? g.text : s0.text, note: s0.note, ref: s0.ref, link: s0.link, asset_id: s0.asset_id, status: 'Active',
+          images: s0.image_ids && s0.image_ids.length ? await Store.loadImages(S.cid, s0.image_ids) : [] });
+      }
+      const made = [];
+      for (const t of targets.values()) {
+        busy(true, 'Saving ' + esc(t.name) + '…');
+        const units = t.units.map(u => { const o = {}; PLAN_FIELDS.forEach(f => { o[f] = u[f] == null ? '' : String(u[f]); }); if (!o.id) o.id = newId(); return o; });
+        if (t.here) { await savePlanUnits(units, true); continue; }
+        const ex = liveCampaignNamed(t.name);
+        if (ex && ex.id === S.cid) { await savePlanUnits(units, true); continue; }
+        const groups = HWH.groupUnits(units);
+        let cid;
+        if (ex) {
+          cid = ex.id;
+          await Store.savePlan(cid, ex, units, null, false);
+          made.push({ id: cid, name: t.name, updated: true });
+        } else {
+          cid = await Store.createCampaign(t.name);
+          await Store.updateCampaign(cid, { plan_campaign: t.found[0], parent_id: S.cid,
+            counts: { builds: groups.length, placements: units.length, hwh_review: 0, brand_review: 0, brand_approved: 0, delivered: 0 } });
+          await Store.savePlan(cid, { plan_version: 0, plan_chunks: 0 }, units, null, false);
+          for (const src of copies) await Store.addSource(cid, src);
+          made.push({ id: cid, name: t.name });
+        }
+      }
+      const prev = (S.data.campaign.split_into || []).filter(x => !made.some(m => m.id === x.id));
+      await Store.updateCampaign(S.cid, { split_into: prev.concat(made.map(m => ({ id: m.id, name: m.name }))) });
+      busy(false);
+      $('#reviewScrim').classList.remove('open');
+      S.lastReview[S.cid] = JSON.stringify(Object.assign({}, r, { fresh: [], removeIds: [], refreshed: [] }));
+      S.pending = []; S.review = null; S.tab = 'tracker';
+      syncCounts();
+      const nNew = made.filter(m => !m.updated).length, nUp = made.length - nNew;
+      toast(`Saved: ${nNew} new campaign${nNew === 1 ? '' : 's'}${nUp ? `, ${nUp} updated` : ''}. They're listed at the top of this campaign.`);
+      render();
+    } catch (e) { fail(e); }
+  }
 
   /* ---------------- start ---------------- */
   window.addEventListener('hashchange', fromHash);

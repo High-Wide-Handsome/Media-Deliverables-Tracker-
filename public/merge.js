@@ -163,6 +163,31 @@ function hwhShared_() {
     return isFinite(a) ? Math.round(a * 1000) / 1000 : 0;
   }
 
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  /** A due date as written (2026-11-16, 11/16/26, Nov 16 2026) → ms at local midnight, or null. */
+  function parseDate(v) {
+    var t = s(v), m;
+    if (!t) return null;
+    if ((m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return new Date(+m[1], +m[2] - 1, +m[3]).getTime();
+    if ((m = t.match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?$/))) {
+      var y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : new Date().getFullYear();
+      return new Date(y, +m[1] - 1, +m[2]).getTime();
+    }
+    var d = Date.parse(t);
+    return isNaN(d) ? null : d;
+  }
+  /** "Nov 16" this year, "Nov 16, 2027" otherwise; the text as written if it isn't a date. */
+  function dueLabel(v) {
+    var ms = parseDate(v);
+    if (ms == null) return s(v);
+    var d = new Date(ms);
+    return MONTHS[d.getMonth()] + ' ' + d.getDate() + (d.getFullYear() === new Date().getFullYear() ? '' : ', ' + d.getFullYear());
+  }
+  function isoDate(ms) {
+    var d = new Date(ms);
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+
   function buildIdFor(u) {
     var v = s(u.variant);
     return mergeKey(u) + (v && v !== '1' ? ' | v' + v : '');
@@ -236,6 +261,11 @@ function hwhShared_() {
     var ctas = us.map(function (u) { return s(u.cta).toLowerCase(); });
     var cta = ctas.indexOf('yes') >= 0 ? 'Yes' : (ctas.length && ctas.every(function (c) { return c === 'no'; }) ? 'No' : '');
     var parserNotes = uniq(us.map(function (u) { return u.note; }));
+    // Due: the earliest date any placement in the build is needed.
+    var dues = us.map(function (u) { return parseDate(u.due_date); }).filter(function (x) { return x != null; });
+    var due = dues.length ? isoDate(Math.min.apply(null, dues)) : (uniq(us.map(function (u) { return u.due_date; }))[0] || '');
+    var dueDates = uniq(us.map(function (u) { return s(u.due_date); }));
+    if (dueDates.length > 1 && dues.length > 1) info.push('Due dates differ (' + dueDates.map(dueLabel).join(', ') + '). Due by the earliest: ' + dueLabel(due) + '.');
 
     return {
       build_id: id,
@@ -253,6 +283,7 @@ function hwhShared_() {
       not_mp4: fam === 'video' && chosen.some(function (f) { return f !== 'mp4'; }),
       creative_guidelines: guidelines.join('\n'),
       cta: cta,
+      due_date: due,
       publishers: uniq(us.map(function (u) { return u.publisher; })).join(' · '),
       platforms: uniq([].concat.apply([], us.map(function (u) { return s(u.platform).split(/\s*[,/]\s*/); }))).join(', '),
       other_info: uniq([].concat.apply([], us.map(function (u) { return lines(u.other_info); }))).join('\n'),
@@ -333,6 +364,8 @@ function hwhShared_() {
     parseDims: parseDims,
     parseSeconds: parseSeconds,
     lengthLabel: lengthLabel,
+    parseDate: parseDate,
+    dueLabel: dueLabel,
     aspectOf: aspectOf
   };
 }

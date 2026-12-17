@@ -44,6 +44,17 @@
     ];
     units.push(u({ publisher: 'Pinterest', placement: 'Rich pin', ad_unit_size: '300x600', dimensions: '300x600', media_type: 'HTML', file_format: 'HTML5', build_type: 'html5', max_weight: '200KB' }));
     units.push(u({ publisher: 'NYT', placement: 'Leaderboard', ad_unit_size: '728x90', dimensions: '728x90', file_format: 'JPG', max_weight: '150KB' }));
+    if (window.__MULTI) {
+      // A full-year plan: same Amazon units in two campaigns, plus a third with a due date only.
+      const due = { 'Peppermint': '2026-11-16', 'Throat Coat Lozenge': '2026-11-16', 'Nighty Night Extra': '2027-03-01' };
+      const out = [];
+      ['Peppermint', 'Throat Coat Lozenge', 'Nighty Night Extra'].forEach(c => {
+        out.push(u({ campaign: c, publisher: 'Amazon', placement: 'OLV', dimensions: '1920x1080', ratio: '16:9', media_type: 'Video', length: ':15', file_format: 'MP4', build_type: 'video', max_weight: '500MB', due_date: due[c] }));
+        out.push(u({ campaign: c, publisher: 'Amazon', placement: 'DSP', ad_unit_size: '300x250', dimensions: '300x250', file_format: 'JPG', max_weight: '200KB', due_date: due[c] }));
+      });
+      out.push(u({ campaign: 'Throat Coat Lozenge', publisher: 'Instacart', placement: 'DSP', ad_unit_size: '300x250', dimensions: '300x250', file_format: 'JPG, PNG', max_weight: '150KB', due_date: '2026-11-20' }));
+      return { data: { links: [], notes: 'A full-year plan with 3 campaigns.', issues: [], units: out } };
+    }
     if (window.__CONFLICTS) {
       units.push(u({ publisher: 'Display / Programmatic (DV360, MIQ, YouTube)', placement: 'Interscrollers', ad_unit_size: '', dimensions: '', media_type: 'HTML', build_type: 'html5', needs_confirmation: 'Yes', note: 'Dimensions are TBD on the plan.',
         other_info: 'Existing media files: .psd or .ai\nFonts: .otf or .ttf\nLogos: .png, .jpg, .psd or .ai\nImages + background treatments: .png, .jpg, .psd or .tiff\nAnimation (optional): storyboard or written concept\nKey copy: approved copy only' }));
