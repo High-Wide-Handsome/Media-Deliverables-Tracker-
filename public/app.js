@@ -155,7 +155,7 @@
    * read from the documents, so "Reset to plan values" can always go back.
    */
   function planView(units, groups, raw) {
-    const FIELD = { publishers: 'publisher', ratio: 'ratio', max_weight: 'max_weight', file_format: 'file_format', creative_guidelines: 'creative_guidelines', cta: 'cta' };
+    const FIELD = { publishers: 'publisher', ratio: 'ratio', max_weight: 'max_weight', file_format: 'file_format', creative_guidelines: 'creative_guidelines', cta: 'cta', length: 'length' };
     const editsFor = {};
     groups.forEach(g => {
       const st = raw.builds[Store.keyFor(g.build_id)];
@@ -358,7 +358,7 @@
           <div class="u-sub">${ro() ? esc(pubLine || '—') : `<span class="editable ${ed.has('publishers') ? 'edited' : ''}" data-edit="publishers" data-id="${esc(b.key)}" title="Click to edit the publisher">${esc(pubLine || '—')}</span>`}</div>
         </div></div></td>
         <td class="val">${esc(b.media_type)}</td>
-        <td class="val">${esc(b.length) || dash}</td>
+        <td class="val">${cell('length')}</td>
         <td class="val">${cell('ratio')}</td>
         <td class="val">${esc(b.dimensions) || dash}</td>
         <td class="val">${cell('max_weight')}</td>
@@ -407,7 +407,7 @@
         <h4 style="margin-top:14px">Team notes</h4><textarea data-notes="${esc(b.key)}" ${ro() ? 'readonly' : ''} placeholder="Anything the team should know about this build" aria-label="Team notes">${esc(b.notes)}</textarea></div>
     </div>`;
     if (ed.size) {
-      const LABEL = { publishers: 'Publisher', ratio: 'Ratio', max_weight: 'Max Weight', file_format: 'Accepted Formats', creative_guidelines: 'Creative Guidelines', cta: 'CTA' };
+      const LABEL = { publishers: 'Publisher', length: 'Length', ratio: 'Ratio', max_weight: 'Max Weight', file_format: 'Accepted Formats', creative_guidelines: 'Creative Guidelines', cta: 'CTA' };
       h += `<p class="muted" style="font-size:13px">Edited on the tracker: ${esc([...ed].map(f => LABEL[f] || f).join(', '))} ${ro() ? '' : `<button class="btn sm" data-reset="${esc(b.key)}" style="margin-left:8px">Reset to plan values</button>`}</p>`;
     }
     if (!Number(b.unit_count)) h += `<p class="muted" style="font-size:13px">Not on the current plan.</p>`;
