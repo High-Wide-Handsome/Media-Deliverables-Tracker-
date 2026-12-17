@@ -153,6 +153,16 @@ function hwhShared_() {
     return [shape, mt, secs ? lengthLabel(secs) : '-', family(u)].join(' | ');
   }
 
+  /**
+   * Width ÷ height, from the stated ratio (16:9) or else the pixel size (300x250 → 1.2).
+   * Used to list placements by ratio first (widest to tallest), size second. 0 when unknown.
+   */
+  function aspectOf(ratio, dims) {
+    var r = parseRatio(ratio), d = parseDims(dims);
+    var a = r ? Number(r.split(':')[0]) / Number(r.split(':')[1]) : (d ? Number(d.split('x')[0]) / Number(d.split('x')[1]) : 0);
+    return isFinite(a) ? Math.round(a * 1000) / 1000 : 0;
+  }
+
   function buildIdFor(u) {
     var v = s(u.variant);
     return mergeKey(u) + (v && v !== '1' ? ' | v' + v : '');
@@ -251,12 +261,12 @@ function hwhShared_() {
       flags: flags.join('\n'),
       merge_notes: info.join('\n'),
       parser_notes: parserNotes.join('\n'),
-      // List order everywhere: Video, then HTML, then Static; within each, widest first (the first
-      // number of the ad unit size, e.g. 728 in 728x90), then tallest; shortest video first.
+      // Review order: Video, then HTML, Static, Other; within each, by ratio (widest to tallest),
+      // then by size (largest first); shortest video first.
       _sort: (function () {
         var nd = parseDims(sizes[0]) || dims;
         var w = nd ? Number(nd.split('x')[0]) : 0, h = nd ? Number(nd.split('x')[1]) : 0;
-        return [id.indexOf('unsized ') === 0 ? 1 : 0, mt === 'Video' ? 0 : (fam === 'html5' ? 1 : (fam === 'other' ? 3 : 2)), -w, -h, secs];
+        return [id.indexOf('unsized ') === 0 ? 1 : 0, mt === 'Video' ? 0 : (fam === 'html5' ? 1 : (fam === 'other' ? 3 : 2)), -aspectOf(ratios[0], nd), -w, -h, secs];
       })()
     };
   }
@@ -322,7 +332,8 @@ function hwhShared_() {
     parseKB: parseKB,
     parseDims: parseDims,
     parseSeconds: parseSeconds,
-    lengthLabel: lengthLabel
+    lengthLabel: lengthLabel,
+    aspectOf: aspectOf
   };
 }
 

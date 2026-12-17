@@ -328,3 +328,8 @@
   tr.pubgroup td { background: var(--panel-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 9px 12px; font-weight: 700; font-size: 13.5px; }
   tr.pubgroup:first-child td { border-top: 0; }
   tr.pubgroup .n { color: var(--muted); font-weight: 500; font-size: 12px; margin-left: 6px; }
+
+  /* Review screen: a deliverable marked Remove stays in place, faded, until Save */
+  .sub tr.removed td { opacity: 0.45; }
+  .sub tr.removed td.buildcell { opacity: 1; }
+  .sub tr.removed .pubcell { text-decoration: line-through; }

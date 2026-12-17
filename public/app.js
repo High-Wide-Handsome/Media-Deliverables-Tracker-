@@ -1137,7 +1137,7 @@
         ? ['Decision', u => `<div class="decide-btns"><button class="btn sm choice ${u.include === 'add' ? 'add-on' : ''}" data-add="${esc(u.id)}" aria-pressed="${u.include === 'add'}">${u.include === 'add' ? '✓ Adding to tracker' : 'Add to tracker'}</button><button class="btn sm choice ${u.include === 'skip' ? 'rm-on' : ''}" data-skip="${esc(u.id)}" aria-pressed="${u.include === 'skip'}">${u.include === 'skip' ? 'Leaving out · undo' : 'Leave out'}</button></div>`, null, 'decide']
         : opts.conflict
         ? ['Decision', u => `<div class="decide-btns"><button class="btn sm choice ${u.decision === 'keep' ? 'keep-on' : ''}" data-keep="${esc(u.id)}" aria-pressed="${u.decision === 'keep'}">${u.decision === 'keep' ? '✓ Keeping' : 'Keep'}</button><button class="btn sm choice ${u.decision === 'remove' ? 'rm-on' : ''}" data-drop="${esc(u.id)}" aria-pressed="${u.decision === 'remove'}">${u.decision === 'remove' ? 'Removed · undo' : 'Remove'}</button></div>`, null, 'decide']
-        : ['Build', u => variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`), u => u.variant],
+        : ['Build', u => u.decision === 'remove' ? `<button class="btn sm choice rm-on" data-undo="${esc(u.id)}" title="Removed when you click Save">Removed · undo</button>` : variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`), u => u.variant],
       ['Parser note', u => `<div class="note-cell">${esc(u.note) || '—'}</div>`, null],
       opts.conflict || opts.confirm ? null : ['Reviewed', rvCheck, null]
     ];
@@ -1151,12 +1151,12 @@
   function unitRow(u) {
     const inp = (k, cls) => rvInp(u, k, cls);
     const sel = (k, opts) => rvSel(u, k, opts);
-    return `<tr class="${u.reviewed ? 'reviewed' : ''}"><td>${rvPubCell(u)}</td>
+    return `<tr class="${u.decision === 'remove' ? 'removed' : (u.reviewed ? 'reviewed' : '')}"><td>${rvPubCell(u)}</td>
       <td>${sel('media_type', ['Static', 'HTML', 'Video', 'Other'])}</td><td>${inp('length', 's')}</td><td>${inp('ratio', 's')}</td>
       <td>${inp('dimensions', 'w')}</td><td>${inp('max_weight', 's')}</td>
       <td>${reviewDeliver(u)}</td>
       <td>${sel('build_type', ['image', 'html5', 'video', 'other'])}</td>
-      <td>${variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`, true)}</td>
+      <td class="buildcell">${u.decision === 'remove' ? `<button class="btn sm choice rm-on" data-undo="${esc(u.id)}" title="Removed when you click Save">Removed · undo</button>` : variantSelect(u.variant, `data-ru="${esc(u.id)}" data-rf="variant" aria-label="Build"`, true)}</td>
       <td class="muted" style="font-size:12px;max-width:220px">${esc(u.note)}</td>
       <td class="rv"><input type="checkbox" class="box" data-ru="${esc(u.id)}" data-rf="reviewed" ${u.reviewed ? 'checked' : ''} aria-label="Reviewed ${esc(u.publisher + ' ' + u.placement)}"></td></tr>`;
   }
@@ -1218,16 +1218,25 @@
 
   function renderReview() {
     const r = S.review;
-    const conflicts = conflictGroups(r.units);
+    // Same order as the lists: type, then ratio (widest to tallest), then size (largest first).
+    const orderKey = (u) => {
+      const t = /video/i.test(u.media_type) ? 0 : (/^html/i.test(u.media_type) ? 1 : (/^other/i.test(u.media_type) ? 3 : 2));
+      const d = HWH.parseDims(u.ad_unit_size) || HWH.parseDims(u.dimensions);
+      const [w, h] = d ? d.split('x').map(Number) : [0, 0];
+      return [d || u.ratio ? 0 : 1, t, -HWH.aspectOf(u.ratio, d), -w, -h, HWH.parseSeconds(u.length)];
+    };
+    const byOrder = (a, b) => { const x = orderKey(a), y = orderKey(b); for (let i = 0; i < x.length; i++) { if (x[i] !== y[i]) return x[i] - y[i]; } return 0; };
+    const conflicts = conflictGroups(r.units).sort((a, b) => byOrder(a.units[0], b.units[0]));
     const inConflict = new Set(conflicts.flatMap(c => c.units.map(u => u.id)));
-    const toConfirm = confirmUnits(r.units, inConflict);
+    const toConfirm = confirmUnits(r.units, inConflict).sort(byOrder);
     const inConfirm = new Set(toConfirm.map(u => u.id));
     const live = r.units.filter(u => u.decision !== 'remove' && u.include !== 'skip');
     const groups = HWH.groupUnits(live);
     const current = S.data.builds.map(b => Object.assign({}, b));
     const diff = HWH.diffBuilds(current, groups);
     const byId = Object.fromEntries(r.units.map(u => [u.id, u]));
-    const listGroups = HWH.groupUnits(live.filter(u => !inConflict.has(u.id) && !inConfirm.has(u.id)));
+    // Deliverables marked Remove stay where they are (faded, with Undo) until Save.
+    const listGroups = HWH.groupUnits(r.units.filter(u => u.include !== 'skip' && !inConflict.has(u.id) && !inConfirm.has(u.id)));
     const merged = listGroups.filter(g => g.unit_count > 1);
     const single = listGroups.filter(g => g.unit_count === 1);
     const openConflicts = conflicts.filter(c => !c.resolved).length;
@@ -1265,13 +1274,19 @@
       }
     }
 
-    const groupCard = (g) => `<div class="group"><div class="group-h"><span class="t">${esc(g.label)}</span>
-        <span class="d">${g.unit_count} placement${g.unit_count === 1 ? '' : 's'} → 1 build${g.max_weight ? ' · ' + esc(g.max_weight) + ' max' : ''}${g.file_format ? ' · ' + esc(g.file_format) : ''}${g.cta === 'Yes' ? ' · CTA' : ''}</span></div>
+    const groupCard = (g0) => {
+      // Summarize only the deliverables that will be saved; removed ones still show below.
+      const keptUnits = g0.unit_ids.map(id => byId[id]).filter(u => u.decision !== 'remove');
+      const gone = g0.unit_count - keptUnits.length;
+      const g = keptUnits.length ? Object.assign({}, HWH.groupUnits(keptUnits)[0], { unit_ids: g0.unit_ids, label: g0.label }) : Object.assign({}, g0, { flags: '', merge_notes: '' });
+      return `<div class="group"><div class="group-h"><span class="t">${esc(g.label)}</span>
+        <span class="d">${keptUnits.length} placement${keptUnits.length === 1 ? '' : 's'} → ${keptUnits.length ? '1 build' : 'nothing to build'}${gone ? ` · ${gone} removed` : ''}${keptUnits.length && g.max_weight ? ' · ' + esc(g.max_weight) + ' max' : ''}${keptUnits.length && g.file_format ? ' · ' + esc(g.file_format) : ''}${keptUnits.length && g.cta === 'Yes' ? ' · CTA' : ''}</span></div>
         ${g.flags ? `<div class="flags">${esc(g.flags)}</div>` : ''}
         ${g.merge_notes ? `<div class="flags" style="color:var(--muted)">${esc(g.merge_notes)}</div>` : ''}
-        <div style="overflow-x:auto">${g.unit_count > 1
+        <div style="overflow-x:auto">${g0.unit_count > 1
           ? compareTable(g.unit_ids.map(id => byId[id]))
           : `<table class="sub">${UNIT_HEAD}<tbody>${g.unit_ids.map(id => unitRow(byId[id])).join('')}</tbody></table>`}</div></div>`;
+    };
 
     if (conflicts.length) {
       h += `<div class="section-h" style="color:var(--amber)">Conflicts to resolve · ${openConflicts} of ${conflicts.length} open</div>
@@ -1329,10 +1344,8 @@
     const u = S.review.units.find(x => x.id === t.dataset.ru);
     if (!u) return;
     if (t.dataset.rf === 'variant' && t.value === 'delete') {
-      const which = [u.publisher, u.placement, HWH.parseDims(u.dimensions) || u.ad_unit_size, u.length, u.max_weight].filter(x => String(x || '').trim()).join(' · ');
-      const ok = await ask({ title: 'Remove this deliverable?', text: which + '\n\nIt won\'t be saved to the tracker. Nothing is saved until you click Save.', ok: 'Remove' });
-      if (ok) S.review.units = S.review.units.filter(x => x.id !== u.id);
-      else { t.value = u.variant || ''; return; }
+      u.decision = 'remove';   // only this deliverable; applied on Save, undo any time before
+      toast('Removed ' + [u.publisher, shortPlacement(u)].filter(Boolean).join(' / ') + '. Undo is in its Build column.');
     } else {
       u[t.dataset.rf] = t.type === 'checkbox' ? t.checked : t.value;
       if (t.dataset.rf === 'media_type') {
@@ -1351,6 +1364,13 @@
     const keep = e.target.closest('[data-keep]');
     const drop = e.target.closest('[data-drop]');
     const all = e.target.closest('[data-keepall]');
+    const undoBtn = e.target.closest('[data-undo]');
+    if (undoBtn) {
+      const u = r.units.find(x => x.id === undoBtn.dataset.undo);
+      if (u) u.decision = '';
+      renderReview();
+      return;
+    }
     const add = e.target.closest('[data-add]');
     const skip = e.target.closest('[data-skip]');
     if (add || skip) {
